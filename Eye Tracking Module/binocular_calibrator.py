@@ -141,11 +141,11 @@ def _rayleigh_hit_rate(radius_px: float, mean_err_px: float) -> float:
 
 
 def _grade_of(mean_err: Optional[float]) -> Tuple[str, str]:
-    """Clinical grade + colour from the validation mean error (screen px)."""
+    """Calibration grade + colour from the validation mean error (screen px)."""
     if mean_err is None:
         return "N/A [NO VALIDATION DATA]", "#8b949e"
     if mean_err <= 35.0:
-        return "A [EXCELLENT - CLINICAL GRADE]", "#3fb950"
+        return "A [EXCELLENT]", "#3fb950"
     if mean_err <= 50.0:
         return "B [GOOD - ACCESSIBLE]", "#00e5ff"
     if mean_err <= 75.0:
@@ -1044,7 +1044,7 @@ class BinocularCalibrator:
         for key_px in (40, 60, 80, 100):
             hits[f"hit_{key_px}"] = round(_rayleigh_hit_rate(key_px / 2.0, mean_err), 1) if has_val else None
 
-        # ---- Clinical grade
+        # ---- Calibration grade
         grade, grade_color = _grade_of(mean_err)
 
         r1 = lambda v: None if v is None else round(float(v), 1)
@@ -1280,7 +1280,7 @@ class BinocularCalibrator:
 
         lines = [
             "=" * 80,
-            "EYE TRACKING MODULE — CALIBRATION SESSION REPORT",
+            "EYE TRACKING MODULE - CALIBRATION SESSION REPORT",
             "=" * 80,
             f"Timestamp:        {ts}",
             f"Algorithm:        {algorithm_name}",
@@ -1386,6 +1386,8 @@ class BinocularCalibrator:
             self.affine = np.array(d["affine"], float).reshape(3, 2) if d.get("affine") else None
             self.anchors = d.get("anchors")
             self.metrics = d.get("metrics", {})
+            if isinstance(self.metrics.get("grade"), str):     # files saved before 2026-11-27: old grade A name
+                self.metrics["grade"] = self.metrics["grade"].replace(" - CLINICAL GRADE", "")
             self.is_calibrated = (
                 self.w_left is not None or self.w_right is not None or
                 self.tps_left is not None or self.tps_right is not None

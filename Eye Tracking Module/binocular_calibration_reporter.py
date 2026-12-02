@@ -20,17 +20,21 @@ import matplotlib.pyplot as plt
 from matplotlib.gridspec import GridSpec
 import matplotlib.patches as patches
 
-PAL_BG     = "#080c14"
-PAL_PANEL  = "#0f1623"
-PAL_BORDER = "#1c2638"
-PAL_CYAN   = "#00e5ff"
-PAL_GOLD   = "#e3b341"
-PAL_GREEN  = "#3fb950"
-PAL_RED    = "#f85149"
-PAL_TEXT   = "#f0f6fc"
-PAL_MUTED  = "#8b949e"
-PAL_DIM    = "#484f58"
-PAL_ORANGE = "#ff9800"
+# white chart (user, 2026-11-27; was a black background). Colours darkened so they read on white;
+# left = teal, right = amber like the Eye View accents.
+PAL_BG     = "#ffffff"
+PAL_PANEL  = "#ffffff"
+PAL_BORDER = "#d0d7de"
+PAL_CYAN   = "#00838f"
+PAL_GOLD   = "#b26a00"
+PAL_GREEN  = "#1a7f37"
+PAL_RED    = "#cf222e"
+PAL_TEXT   = "#1f2328"
+PAL_MUTED  = "#57606a"
+PAL_DIM    = "#8c959f"
+PAL_ORANGE = "#e36209"
+PAL_INK    = "#24292f"   # target markers / paths (were white)
+PAL_LABEL_BG = "#ffffff"
 
 PX_PER_DEG = 39.5  # approx. for a 1920px-wide 24" display at 60 cm; label only
 
@@ -53,7 +57,7 @@ def _bar_panel(ax, labels, values, colors, ylabel, ref_lines=(), hatch_last=Fals
     for rect, v in zip(bars, values):
         txt = "n/a" if v is None else f"{v:.1f}px"
         ax.text(rect.get_x() + rect.get_width() / 2., rect.get_height() + 1.0, txt,
-                ha='center', va='bottom', fontsize=8, color='#ffffff', fontweight='bold')
+                ha='center', va='bottom', fontsize=8, color=PAL_TEXT, fontweight='bold')
     for y, col, style, label in ref_lines:
         ax.axhline(y, color=col, linestyle=style, linewidth=1.1, label=label)
     ax.set_ylabel(ylabel, fontsize=9, color=PAL_MUTED)
@@ -76,12 +80,12 @@ def generate_binocular_chart(metrics: Dict[str, Any], save_path: str = "binocula
     l_mean = metrics.get("left_mean_error_px")
     r_mean = metrics.get("right_mean_error_px")
     m_jitter = metrics.get("mean_jitter")
-    grade = metrics.get("grade", "N/A")
+    grade = str(metrics.get("grade", "N/A")).replace(" - CLINICAL GRADE", "")   # old grade A name (before 2026-11-27)
     grid_px = metrics.get("grid_px") or []
     val_px = metrics.get("val_px") or []
     pursuit_px = metrics.get("pursuit_px") or []
 
-    plt.style.use('dark_background')
+    plt.style.use('default')
     fig = plt.figure(figsize=(22, 17), dpi=200, facecolor=PAL_BG)
     gs = GridSpec(3, 3, figure=fig, hspace=0.36, wspace=0.26, left=0.05, right=0.96, top=0.92, bottom=0.05)
 
@@ -89,7 +93,7 @@ def generate_binocular_chart(metrics: Dict[str, Any], save_path: str = "binocula
     pupil_alg = metrics.get("pupil_algorithm", "Pupil Algorithm")
     model_type = "Thin Plate Spline (TPS 2D)" if (metrics.get("tps_left") or "Spline" in str(metrics.get("model_type", ""))) else "Bivariate Polynomial"
     fmt_err = f"{mean_err:.1f}px (~{mean_err / PX_PER_DEG:.2f}°)" if mean_err is not None else "N/A"
-    fig.suptitle(f"EYE TRACKING MODULE — DUAL-SENSOR CALIBRATION ACCURACY & DIAGNOSTIC REPORT\n"
+    fig.suptitle(f"EYE TRACKING MODULE - DUAL-SENSOR CALIBRATION ACCURACY & DIAGNOSTIC REPORT\n"
                  f"Algorithm: {pupil_alg}  ·  Model: {model_type}  ·  Screen: {sw}x{sh}  ·  Status: {grade}  ·  Mean Error: {fmt_err}",
                  fontsize=14, fontweight='bold', color=PAL_CYAN, y=0.975)
 
@@ -100,7 +104,7 @@ def generate_binocular_chart(metrics: Dict[str, Any], save_path: str = "binocula
         _bar_panel(ax1, ["Left Eye", "Right Eye", "Fused Gaze", "95% Worst"],
                    [l_mean, r_mean, mean_err, p95_err],
                    [PAL_CYAN, PAL_GOLD, PAL_GREEN, PAL_ORANGE], "Error (pixels)",
-                   ref_lines=[(35.0, PAL_GREEN, '--', 'Clinical Target (35px / ~0.9°)'),
+                   ref_lines=[(35.0, PAL_GREEN, '--', 'Grade A limit (35px / ~0.9°)'),
                               (60.0, PAL_GOLD, ':', 'AAC Usability Limit (60px / ~1.5°)')],
                    hatch_last=True)
     else:
@@ -120,8 +124,8 @@ def generate_binocular_chart(metrics: Dict[str, Any], save_path: str = "binocula
 
     # Draw grid target anchor positions
     for gx, gy in grid_px:
-        ax2.scatter(gx, gy, marker='+', s=120, color='#ffffff', linewidths=2.0, zorder=4)
-        ax2.add_patch(patches.Circle((gx, gy), radius=35, edgecolor='#254d30', facecolor='none', linestyle='--', linewidth=1.1, zorder=3))
+        ax2.scatter(gx, gy, marker='+', s=120, color=PAL_INK, linewidths=2.0, zorder=4)
+        ax2.add_patch(patches.Circle((gx, gy), radius=35, edgecolor='#7fbf8f', facecolor='none', linestyle='--', linewidth=1.1, zorder=3))
 
     has_drawn_any = False
     if sv_records:
@@ -137,33 +141,33 @@ def generate_binocular_chart(metrics: Dict[str, Any], save_path: str = "binocula
                 ax2.scatter(gx, gy, color=col, s=65, alpha=0.95, zorder=6)
                 ax2.annotate("", xy=(gx, gy), xytext=(tx, ty),
                              arrowprops=dict(arrowstyle="->", color=col, lw=1.6, alpha=0.9))
-                ax2.text(tx, ty - 18, f"P{i + 1}: {err:.0f}px", color='#ffffff', fontsize=8, ha='center',
-                         fontweight='bold', bbox=dict(boxstyle='round,pad=0.2', facecolor='#0b111a', edgecolor=col, alpha=0.85, lw=0.9), zorder=7)
+                ax2.text(tx, ty - 18, f"P{i + 1}: {err:.0f}px", color=PAL_TEXT, fontsize=8, ha='center',
+                         fontweight='bold', bbox=dict(boxstyle='round,pad=0.2', facecolor=PAL_LABEL_BG, edgecolor=col, alpha=0.85, lw=0.9), zorder=7)
                 has_drawn_any = True
             else:
                 ax2.text(tx, ty - 18, f"P{i + 1}: Miss", color=PAL_RED, fontsize=8, ha='center',
-                         fontweight='bold', bbox=dict(boxstyle='round,pad=0.2', facecolor='#0b111a', edgecolor=PAL_RED, alpha=0.85, lw=0.9), zorder=7)
+                         fontweight='bold', bbox=dict(boxstyle='round,pad=0.2', facecolor=PAL_LABEL_BG, edgecolor=PAL_RED, alpha=0.85, lw=0.9), zorder=7)
 
     if val_landings:
         for i, vl in enumerate(val_landings):
             tx, ty = vl["target"]
             fx, fy = vl["fused"]
             err = math.hypot(fx - tx, fy - ty)
-            ax2.scatter(tx, ty, marker='d', s=100, color='#00e5ff', linewidths=1.5, zorder=5)
+            ax2.scatter(tx, ty, marker='d', s=100, color=PAL_CYAN, linewidths=1.5, zorder=5)
             col = PAL_GREEN if err <= 35.0 else (PAL_GOLD if err <= 60.0 else PAL_RED)
             ax2.scatter(fx, fy, color=col, s=50, alpha=0.95, zorder=6)
             ax2.annotate("", xy=(fx, fy), xytext=(tx, ty), arrowprops=dict(arrowstyle="->", color=col, lw=1.3, alpha=0.8))
-            ax2.text(tx, ty + 18, f"V#{i + 1}: {err:.0f}px", color='#00e5ff', fontsize=7.5, ha='center', zorder=7)
+            ax2.text(tx, ty + 18, f"V#{i + 1}: {err:.0f}px", color=PAL_CYAN, fontsize=7.5, ha='center', zorder=7)
             has_drawn_any = True
 
     if not has_drawn_any:
         _na(ax2, "No validation landings recorded", keep_axes=True)
 
-    ax2.scatter([], [], marker='+', color='#ffffff', s=80, label='Target Anchor')
-    ax2.scatter([], [], color=PAL_GREEN, s=40, label='Landing (<35px Clinical)')
+    ax2.scatter([], [], marker='+', color=PAL_INK, s=80, label='Target Anchor')
+    ax2.scatter([], [], color=PAL_GREEN, s=40, label='Landing (<35px, grade A)')
     ax2.scatter([], [], color=PAL_GOLD, s=40, label='Landing (<60px Usable)')
     ax2.scatter([], [], color=PAL_RED, s=40, label='Landing (>60px Drift)')
-    ax2.plot([], [], color=PAL_GREEN, linestyle='--', label='35px Clinical Circle')
+    ax2.plot([], [], color=PAL_GREEN, linestyle='--', label='35px circle (grade A limit)')
     ax2.legend(loc='lower right', fontsize=7.5, facecolor=PAL_BG, edgecolor=PAL_BORDER)
     ax2.set_xlim(0, sw)
     ax2.set_ylim(sh, 0)
@@ -181,7 +185,7 @@ def generate_binocular_chart(metrics: Dict[str, Any], save_path: str = "binocula
     if series:
         bp = ax3.boxplot([s[0] for s in series], tick_labels=[s[1] for s in series],
                          patch_artist=True, showmeans=True,
-                         meanprops={"marker": "o", "markerfacecolor": "#ffffff", "markeredgecolor": "#ffffff", "markersize": 5})
+                         meanprops={"marker": "o", "markerfacecolor": PAL_LABEL_BG, "markeredgecolor": PAL_INK, "markersize": 5})
         for patch, s in zip(bp['boxes'], series):
             patch.set_facecolor(s[2])
             patch.set_alpha(0.65)
@@ -200,7 +204,7 @@ def generate_binocular_chart(metrics: Dict[str, Any], save_path: str = "binocula
     ax4 = fig.add_subplot(gs[1, 0], facecolor=PAL_PANEL)
     ax4.set_title("4. SMOOTH PURSUIT TRAJECTORY (UNFILTERED GAZE)", fontsize=11, fontweight='bold', color=PAL_TEXT, pad=8)
     for p1, p2 in pursuit_px:
-        ax4.plot([p1[0], p2[0]], [p1[1], p2[1]], color='#ffffff', linestyle='--', linewidth=1.4, alpha=0.5)
+        ax4.plot([p1[0], p2[0]], [p1[1], p2[1]], color=PAL_INK, linestyle='--', linewidth=1.4, alpha=0.5)
     by_path: Dict[int, List] = {}
     for r in (pursuit_records or []):
         g = r.get("raw_fused")
@@ -222,7 +226,7 @@ def generate_binocular_chart(metrics: Dict[str, Any], save_path: str = "binocula
             if p_comp is not None:
                 lab += f" · lag-comp {p_comp:.0f}px"
             lab += ")"
-        ax4.plot([], [], color='#ffffff', linestyle='--', label='Target Path')
+        ax4.plot([], [], color=PAL_INK, linestyle='--', label='Target Path')
         ax4.plot([], [], color=PAL_CYAN, label=lab)
         ax4.plot([], [], color='none', label=f"{metrics.get('pursuit_count', 0)} tracked · {drop} dropouts · {blink} blinks")
         ax4.legend(loc='lower right', fontsize=7.5, facecolor=PAL_BG, edgecolor=PAL_BORDER)
@@ -253,12 +257,12 @@ def generate_binocular_chart(metrics: Dict[str, Any], save_path: str = "binocula
         for rect, val in zip(b1, clean_l):
             if val > 0:
                 ax5.text(rect.get_x() + rect.get_width() / 2., rect.get_height() + 0.8, f"{val:.0f}",
-                         ha='center', va='bottom', fontsize=7, color='#ffffff', fontweight='bold')
+                         ha='center', va='bottom', fontsize=7, color=PAL_TEXT, fontweight='bold')
         for rect, val in zip(b2, clean_r):
             if val > 0:
                 ax5.text(rect.get_x() + rect.get_width() / 2., rect.get_height() + 0.8, f"{val:.0f}",
-                         ha='center', va='bottom', fontsize=7, color='#ffffff', fontweight='bold')
-        ax5.axhline(35.0, color=PAL_GREEN, linestyle='--', linewidth=1.1, label='Clinical Target (35px)')
+                         ha='center', va='bottom', fontsize=7, color=PAL_TEXT, fontweight='bold')
+        ax5.axhline(35.0, color=PAL_GREEN, linestyle='--', linewidth=1.1, label='Grade A limit (35px)')
         ax5.axhline(60.0, color=PAL_GOLD, linestyle=':', linewidth=1.1, label='AAC Limit (60px)')
         ax5.set_xticks(xs)
         ax5.set_xticklabels([f"P{i + 1}" for i in range(n_pts)], fontsize=8.5, fontweight='bold')
@@ -273,7 +277,7 @@ def generate_binocular_chart(metrics: Dict[str, Any], save_path: str = "binocula
         _bar_panel(ax5, ["Left X", "Left Y", "Right X", "Right Y", "Val Mean", "Val P95"],
                    [tl.get("rms_x"), tl.get("rms_y"), tr.get("rms_x"), tr.get("rms_y"), mean_err, p95_err],
                    [PAL_CYAN, PAL_CYAN, PAL_GOLD, PAL_GOLD, PAL_GREEN, PAL_ORANGE], "RMS residual (pixels)",
-                   ref_lines=[(35.0, PAL_GREEN, '--', 'Clinical Target (35px)')])
+                   ref_lines=[(35.0, PAL_GREEN, '--', 'Grade A limit (35px)')])
         ax5.text(0.5, 0.93, f"Anchors used: L {tl.get('points_used', 0)}/9 · R {tr.get('points_used', 0)}/9",
                  transform=ax5.transAxes, ha='center', fontsize=8, color=PAL_MUTED)
     else:
@@ -322,13 +326,13 @@ def generate_binocular_chart(metrics: Dict[str, Any], save_path: str = "binocula
     b_rates = [metrics.get("hit_40"), metrics.get("hit_60"), metrics.get("hit_80"), metrics.get("hit_100")]
     if all(v is not None for v in b_rates):
         x8 = np.arange(4)
-        bars8 = ax8.bar(x8, b_rates, width=0.52, color=['#00aaff', '#00ddbb', PAL_GREEN, '#80e040'], alpha=0.9)
-        ax8.axhline(90.0, color=PAL_GREEN, linestyle='--', linewidth=1.2, label='Clinical Threshold (90%)')
+        bars8 = ax8.bar(x8, b_rates, width=0.52, color=['#0969da', PAL_CYAN, PAL_GREEN, '#4d9a1f'], alpha=0.9)
+        ax8.axhline(90.0, color=PAL_GREEN, linestyle='--', linewidth=1.2, label='90% hit rate')
         ax8.set_xticks(x8)
         ax8.set_xticklabels(['40px (Dense)', '60px (Standard)', '80px (Accessible)', '100px (Macro)'], fontsize=8, fontweight='bold')
         for rect, rate in zip(bars8, b_rates):
             ax8.text(rect.get_x() + rect.get_width() / 2., rect.get_height() + 1.8, f"{rate:.1f}%",
-                     ha='center', va='bottom', fontsize=8, color='#ffffff', fontweight='bold')
+                     ha='center', va='bottom', fontsize=8, color=PAL_TEXT, fontweight='bold')
         ax8.legend(loc='lower right', fontsize=7.5, facecolor=PAL_BG, edgecolor=PAL_BORDER)
         ax8.text(0.5, 0.93, "Rayleigh model from mean validation error (isotropic Gaussian landing)",
                  transform=ax8.transAxes, ha='center', fontsize=7.5, color=PAL_MUTED)
@@ -340,7 +344,7 @@ def generate_binocular_chart(metrics: Dict[str, Any], save_path: str = "binocula
 
     # ---------------------------------------------------------------- Panel 9
     ax9 = fig.add_subplot(gs[2, 2], polar=True, facecolor=PAL_PANEL)
-    ax9.set_title("9. CLINICAL AAC SUITABILITY RADAR", fontsize=11, fontweight='bold', color=PAL_TEXT, pad=14)
+    ax9.set_title("9. AAC SUITABILITY RADAR", fontsize=11, fontweight='bold', color=PAL_TEXT, pad=14)
 
     def score(val, scale):
         return None if val is None else max(0.0, min(100.0, 100.0 - val * scale))
@@ -364,13 +368,13 @@ def generate_binocular_chart(metrics: Dict[str, Any], save_path: str = "binocula
     ax9.set_theta_direction(-1)
     ax9.set_rlabel_position(0)
     ax9.set_xticks(angles[:-1])
-    ax9.set_xticklabels(cats, color='#b0b0b0', size=7.5)
+    ax9.set_xticklabels(cats, color=PAL_TEXT, size=7.5)
     ax9.set_yticks([25, 50, 75, 100])
-    ax9.set_yticklabels(["25", "50", "75", "100"], color='#607080', size=6.5)
+    ax9.set_yticklabels(["25", "50", "75", "100"], color=PAL_MUTED, size=6.5)
     ax9.set_ylim(0, 100)
     ax9.plot(angles, values, linewidth=1.8, color=PAL_CYAN)
     ax9.fill(angles, values, color=PAL_CYAN, alpha=0.30)
-    ax9.grid(color='#25354d', linestyle=':')
+    ax9.grid(color='#c8d1dc', linestyle=':')
 
     tmp_path = save_path + ".tmp.png"
     plt.savefig(tmp_path, facecolor=PAL_BG, edgecolor='none', dpi=200)

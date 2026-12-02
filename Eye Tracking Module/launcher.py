@@ -666,10 +666,10 @@ class EyeTrackerLauncherApp:
 
         row_t2 = tk.Frame(inner_telem, bg=SURFACE)
         row_t2.pack(fill='x', pady=1)
-        self._lbl_pupil_l = tk.Label(row_t2, text='Left Pupil: (px: —, py: —)', font=FONT_SM, fg=CYAN, bg=SURFACE, anchor='w')
+        self._lbl_pupil_l = tk.Label(row_t2, text='Left Pupil: (px: n/a, py: n/a)', font=FONT_SM, fg=CYAN, bg=SURFACE, anchor='w')
         self._lbl_pupil_l.pack(side='left', fill='x', expand=True)
 
-        self._lbl_pupil_r = tk.Label(row_t2, text='Right Pupil: (px: —, py: —)', font=FONT_SM, fg=GOLD, bg=SURFACE, anchor='e')
+        self._lbl_pupil_r = tk.Label(row_t2, text='Right Pupil: (px: n/a, py: n/a)', font=FONT_SM, fg=GOLD, bg=SURFACE, anchor='e')
         self._lbl_pupil_r.pack(side='right')
 
         self._lbl_gaze_mode = tk.Label(inner_telem, text='Signal Mode: No Signal', font=FONT_SM, fg=TEXT, bg=SURFACE, anchor='w')

@@ -92,7 +92,7 @@ class BinocularEyeViewWindow(tk.Toplevel):
         self.controller = controller
         self.on_close_callback = on_close_callback
 
-        self.title("Eye View — Binocular Cameras, Eyeball Boundary & Real-Time Pupil Tracking")
+        self.title("Eye View - Binocular Cameras, Eyeball Boundary & Real-Time Pupil Tracking")
         # resizable: the two camera images grow/shrink with the window (4:3), the controls keep their size
         self.resizable(True, True)
         self.view_w, self.view_h = VIEW_W, VIEW_H

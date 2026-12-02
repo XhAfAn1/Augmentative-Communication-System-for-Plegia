@@ -1,0 +1,889 @@
+# Patient 2 (demo, 2026-11-27): the Patient demo list + generated sentence families
+# (I need / bring me / where is {item}, my {body part} hurts, call / talk to {person}, I want to {activity},
+# I feel {feeling}, I would like {food}, turn on/off the {device}, ...). Realistic but MADE UP, not collected.
+# Added with: venv\Scripts\python.exe add_phrases.py demo_phrases_patient2.txt "Patient 2"
+*I need help.
+*I need water.
+*I need to go to the bathroom.
+*I need my medicine.
+I need to rest for a while.
+I need a tissue.
+I need to be suctioned.
+I need my glasses.
+I need to change my position.
+I need more pillows.
+I need a blanket.
+I need fresh air.
+I need to brush my teeth.
+I need to wash my face.
+I need to talk to you.
+I need some quiet time.
+I need my phone.
+I need the nurse now.
+I need to see the doctor.
+I need something for the pain.
+*I want to sleep.
+*I want to sit up.
+*I want to talk to my family.
+I want to lie down.
+I want to watch TV.
+I want to listen to music.
+I want to go outside.
+I want to read the news.
+I want something to eat.
+I want something to drink.
+I want to see my children.
+I want to call my wife.
+I want to call my husband.
+I want to be alone for a while.
+I want to change my clothes.
+I want to take a shower.
+I want to go home.
+I want to pray.
+*I am in pain.
+*I am thirsty.
+*I am tired.
+I am hungry.
+I am cold.
+I am hot.
+I am feeling better today.
+I am feeling worse today.
+I am uncomfortable.
+I am scared.
+I am worried.
+I am bored.
+I am okay.
+I am fine, thank you.
+I am not hungry right now.
+I am ready.
+I am finished.
+I am sorry.
+I am happy to see you.
+I am still typing, please wait.
+*I feel sick.
+I feel dizzy.
+I feel short of breath.
+I feel weak today.
+I feel much better now.
+I feel lonely.
+I feel sad today.
+I feel sleepy.
+I feel nauseous.
+I feel a little better.
+I can't breathe well.
+I can't sleep.
+I can't feel my legs.
+I can't see the screen clearly.
+I can't hear you well.
+I don't want to eat now.
+I don't feel well.
+I don't like this.
+I don't need anything, thank you.
+I don't understand, please explain again.
+I have a headache.
+I have pain in my chest.
+I have an itch on my face.
+I have a question.
+I have something to tell you.
+I would like some tea.
+I would like some juice.
+I would like to rest now.
+I would like to see the doctor.
+I think I have a fever.
+I think something is wrong.
+I think I need the nurse.
+I love you.
+I miss you.
+I agree.
+*Please call the nurse.
+*Please help me.
+*Please change my position.
+*Please give me some water.
+Please call the doctor.
+Please call my family.
+Please adjust my pillow.
+Please raise the head of the bed.
+Please lower the head of the bed.
+Please turn me to the left.
+Please turn me to the right.
+Please move my arm.
+Please move my legs.
+Please lift my head a little.
+Please wipe my mouth.
+Please wipe my eyes.
+Please wipe my face.
+Please scratch my nose.
+Please scratch my back.
+Please cover me with a blanket.
+Please take the blanket off.
+Please open the window.
+Please close the window.
+Please open the curtains.
+Please close the curtains.
+Please turn on the light.
+Please turn off the light.
+Please turn on the fan.
+Please turn off the fan.
+Please turn on the TV.
+Please turn off the TV.
+Please turn up the volume.
+Please turn down the volume.
+Please clean my glasses.
+Please check my oxygen.
+Please check my temperature.
+Please give me my medicine.
+Please bring me my phone.
+Please charge my phone.
+Please read this to me.
+Please speak slowly.
+Please speak louder.
+Please be quiet.
+Please wait a moment.
+Please wait, I am typing.
+Please don't leave yet.
+Please stay with me.
+Please come back later.
+Please close the door.
+Please open the door.
+Please let me rest.
+Please wake me up at noon.
+Please tell my family I am okay.
+Please put on some music.
+Please hold my hand.
+*Can you help me?
+*Can you call the nurse?
+Can you stay with me?
+Can you say that again?
+Can you repeat that please?
+Can you sit with me for a while?
+Can you move me up in the bed?
+Can you bring me some water?
+Can you open the window?
+Can you turn off the light?
+Can you call my son?
+Can you call my daughter?
+Can you read me a story?
+Can you check my feet?
+Can you wait a moment?
+Could you help me sit up?
+Could you get the doctor please?
+Could you speak a little slower?
+Could you give me a hug?
+Will you come back tomorrow?
+Will you stay a little longer?
+*My back hurts.
+*My mouth is dry.
+My head hurts.
+My throat hurts.
+My chest hurts.
+My stomach hurts.
+My legs hurt.
+My arm hurts.
+My neck is stiff.
+My eyes are tired.
+My feet are cold.
+My nose is itchy.
+My skin is itchy.
+My mask is uncomfortable.
+My tube is uncomfortable.
+My bed is wet.
+My family is coming today.
+*When is the doctor coming?
+When is my family coming?
+When can I go home?
+When is lunch?
+When is my next medicine?
+What time is it?
+What day is it today?
+What did the doctor say?
+What is the weather like today?
+What are you doing?
+What is for dinner?
+Where is my phone?
+Where is my family?
+Where are my glasses?
+Who is there?
+Who is coming today?
+*How are you?
+How was your day?
+How long do I have to wait?
+How is my family?
+How are my test results?
+Why are you here?
+Is the doctor here?
+Is everything okay?
+Is it morning or evening?
+Is my family here yet?
+Are you busy?
+Are you leaving now?
+Do you have time to talk?
+Do I have visitors today?
+Did my family call?
+Did you understand me?
+*Yes, please.
+*No, thank you.
+*Thank you very much.
+Thank you for your help.
+Thank you for coming.
+Thank you for waiting.
+Yes, I am okay.
+Yes, I understand.
+No, I am fine.
+No, not now.
+No, I don't want that.
+Good morning.
+Good afternoon.
+Good evening.
+Good night.
+Good to see you.
+Hello, how are you?
+Hello, nice to meet you.
+See you tomorrow.
+See you later.
+Take care.
+Have a nice day.
+Sorry, I made a mistake.
+Sorry for the trouble.
+Just a moment please.
+That is okay.
+That is too hot.
+That is too cold.
+That is enough, thank you.
+That hurts.
+It hurts here.
+It is too bright.
+It is too dark.
+It is too loud.
+It is hard to breathe.
+It is okay.
+Let me think.
+Let me rest now.
+Let me finish typing.
+Don't worry about me.
+Don't forget my medicine.
+Tell my family I love them.
+Tell the nurse I need help.
+Call the nurse please.
+Call my family please.
+Turn off the light please.
+Turn on the TV please.
+Give me a moment please.
+Give me some water please.
+Help me please.
+Help me sit up please.
+Stop please.
+Wait please.
+Come here please.
+Leave it there please.
+Bring me my glasses please.
+Open the window please.
+Close the door please.
+I need warm socks.
+I need wet wipes.
+My blanket fell off.
+My breathing is difficult.
+Tell the doctor I am in pain.
+Call the doctor please.
+Turn me over please.
+Give me my medicine please.
+Help me turn over please.
+Wait for me please.
+Please bring me water.
+Can you bring me water?
+Where is water?
+I need a glass of water.
+Please bring me a glass of water.
+Can you bring me a glass of water?
+Where is a glass of water?
+I need a straw.
+Please bring me a straw.
+Can you bring me a straw?
+Where is a straw?
+Please bring me a tissue.
+Can you bring me a tissue?
+Where is a tissue?
+Please bring me wet wipes.
+Can you bring me wet wipes?
+Where are wet wipes?
+I need a towel.
+Please bring me a towel.
+Can you bring me a towel?
+Where is a towel?
+Please bring me my glasses.
+Can you bring me my glasses?
+Can you bring me my phone?
+I need my phone charger.
+Please bring me my phone charger.
+Can you bring me my phone charger?
+Where is my phone charger?
+I need my blanket.
+Please bring me my blanket.
+Can you bring me my blanket?
+Where is my blanket?
+I need another pillow.
+Please bring me another pillow.
+Can you bring me another pillow?
+Where is another pillow?
+I need my socks.
+Please bring me my socks.
+Can you bring me my socks?
+Where are my socks?
+I need my slippers.
+Please bring me my slippers.
+Can you bring me my slippers?
+Where are my slippers?
+I need my jacket.
+Please bring me my jacket.
+Can you bring me my jacket?
+Where is my jacket?
+I need my book.
+Please bring me my book.
+Can you bring me my book?
+Where is my book?
+I need the newspaper.
+Please bring me the newspaper.
+Can you bring me the newspaper?
+Where is the newspaper?
+I need the remote control.
+Please bring me the remote control.
+Can you bring me the remote control?
+Where is the remote control?
+Please bring me my medicine.
+Can you bring me my medicine?
+Where is my medicine?
+I need my pain medicine.
+Please bring me my pain medicine.
+Can you bring me my pain medicine?
+Where is my pain medicine?
+I need my eye drops.
+Please bring me my eye drops.
+Can you bring me my eye drops?
+Where are my eye drops?
+I need lip balm.
+Please bring me lip balm.
+Can you bring me lip balm?
+Where is lip balm?
+I need hand cream.
+Please bring me hand cream.
+Can you bring me hand cream?
+Where is hand cream?
+I need my hearing aid.
+Please bring me my hearing aid.
+Can you bring me my hearing aid?
+Where is my hearing aid?
+I need my wheelchair.
+Please bring me my wheelchair.
+Can you bring me my wheelchair?
+Where is my wheelchair?
+I need the urine bottle.
+Please bring me the urine bottle.
+Can you bring me the urine bottle?
+Where is the urine bottle?
+I need the bedpan.
+Please bring me the bedpan.
+Can you bring me the bedpan?
+Where is the bedpan?
+I need a clean shirt.
+Please bring me a clean shirt.
+Can you bring me a clean shirt?
+Where is a clean shirt?
+I need my toothbrush.
+Please bring me my toothbrush.
+Can you bring me my toothbrush?
+Where is my toothbrush?
+I need my comb.
+Please bring me my comb.
+Can you bring me my comb?
+Where is my comb?
+I need the fan.
+Please bring me the fan.
+Can you bring me the fan?
+Where is the fan?
+I need my tablet.
+Please bring me my tablet.
+Can you bring me my tablet?
+Where is my tablet?
+I need my headphones.
+Please bring me my headphones.
+Can you bring me my headphones?
+Where are my headphones?
+I need a cup of tea.
+Please bring me a cup of tea.
+Can you bring me a cup of tea?
+Where is a cup of tea?
+I need a cup of coffee.
+Please bring me a cup of coffee.
+Can you bring me a cup of coffee?
+Where is a cup of coffee?
+I need some juice.
+Please bring me some juice.
+Can you bring me some juice?
+Where is some juice?
+I need some soup.
+Please bring me some soup.
+Can you bring me some soup?
+Where is some soup?
+I need some fruit.
+Please bring me some fruit.
+Can you bring me some fruit?
+Where is some fruit?
+I need a snack.
+Please bring me a snack.
+Can you bring me a snack?
+Where is a snack?
+I need my prayer book.
+Please bring me my prayer book.
+Can you bring me my prayer book?
+Where is my prayer book?
+I need my notebook.
+Please bring me my notebook.
+Can you bring me my notebook?
+Where is my notebook?
+I have pain in my head.
+My head feels strange.
+My neck hurts.
+I have pain in my neck.
+My neck feels strange.
+I have pain in my back.
+My back feels strange.
+My lower back hurts.
+I have pain in my lower back.
+My lower back feels strange.
+My chest feels strange.
+I have pain in my stomach.
+My stomach feels strange.
+My shoulder hurts.
+I have pain in my shoulder.
+My shoulder feels strange.
+My left shoulder hurts.
+I have pain in my left shoulder.
+My left shoulder feels strange.
+My right shoulder hurts.
+I have pain in my right shoulder.
+My right shoulder feels strange.
+I have pain in my arm.
+My arm feels strange.
+My left arm hurts.
+I have pain in my left arm.
+My left arm feels strange.
+My right arm hurts.
+I have pain in my right arm.
+My right arm feels strange.
+My hand hurts.
+I have pain in my hand.
+My hand feels strange.
+My fingers hurt.
+I have pain in my fingers.
+My fingers feel strange.
+My hip hurts.
+I have pain in my hip.
+My hip feels strange.
+My leg hurts.
+I have pain in my leg.
+My leg feels strange.
+My left leg hurts.
+I have pain in my left leg.
+My left leg feels strange.
+My right leg hurts.
+I have pain in my right leg.
+My right leg feels strange.
+My knee hurts.
+I have pain in my knee.
+My knee feels strange.
+My knees hurt.
+I have pain in my knees.
+My knees feel strange.
+My feet hurt.
+I have pain in my feet.
+My feet feel strange.
+My toes hurt.
+I have pain in my toes.
+My toes feel strange.
+I have pain in my throat.
+My throat feels strange.
+My eyes hurt.
+I have pain in my eyes.
+My eyes feel strange.
+My ears hurt.
+I have pain in my ears.
+My ears feel strange.
+My jaw hurts.
+I have pain in my jaw.
+My jaw feels strange.
+My teeth hurt.
+I have pain in my teeth.
+My teeth feel strange.
+My skin hurts.
+My skin feels strange.
+Please move my head.
+Please move my left arm.
+Please move my right arm.
+Please move my hand.
+Please move my leg.
+Please move my left leg.
+Please move my right leg.
+Please move my feet.
+Please move my pillow.
+Please massage my back.
+Please massage my neck.
+Please massage my shoulders.
+Please massage my legs.
+Please massage my feet.
+Please massage my hands.
+Please massage my arms.
+I want to talk to the nurse.
+When is the nurse coming?
+Tell the nurse I am okay.
+Is the nurse here?
+I want to talk to the doctor.
+Tell the doctor I am okay.
+Please call my wife.
+I want to talk to my wife.
+When is my wife coming?
+Tell my wife I am okay.
+Is my wife here?
+Please call my husband.
+I want to talk to my husband.
+When is my husband coming?
+Tell my husband I am okay.
+Is my husband here?
+Please call my son.
+I want to talk to my son.
+When is my son coming?
+Tell my son I am okay.
+Is my son here?
+Please call my daughter.
+I want to talk to my daughter.
+When is my daughter coming?
+Tell my daughter I am okay.
+Is my daughter here?
+Please call my mother.
+I want to talk to my mother.
+When is my mother coming?
+Tell my mother I am okay.
+Is my mother here?
+Please call my father.
+I want to talk to my father.
+When is my father coming?
+Tell my father I am okay.
+Is my father here?
+Please call my brother.
+I want to talk to my brother.
+When is my brother coming?
+Tell my brother I am okay.
+Is my brother here?
+Please call my sister.
+I want to talk to my sister.
+When is my sister coming?
+Tell my sister I am okay.
+Is my sister here?
+Please call my children.
+I want to talk to my children.
+When are my children coming?
+Tell my children I am okay.
+Are my children here?
+Tell my family I am okay.
+Is my family here?
+Please call my friend.
+I want to talk to my friend.
+When is my friend coming?
+Tell my friend I am okay.
+Is my friend here?
+Please call the caregiver.
+I want to talk to the caregiver.
+When is the caregiver coming?
+Tell the caregiver I am okay.
+Is the caregiver here?
+Please call the therapist.
+I want to talk to the therapist.
+When is the therapist coming?
+Tell the therapist I am okay.
+Is the therapist here?
+Please call my grandson.
+I want to talk to my grandson.
+When is my grandson coming?
+Tell my grandson I am okay.
+Is my grandson here?
+Please call my granddaughter.
+I want to talk to my granddaughter.
+When is my granddaughter coming?
+Tell my granddaughter I am okay.
+Is my granddaughter here?
+Please call the priest.
+I want to talk to the priest.
+When is the priest coming?
+Tell the priest I am okay.
+Is the priest here?
+Please call the imam.
+I want to talk to the imam.
+When is the imam coming?
+Tell the imam I am okay.
+Is the imam here?
+Please call my neighbour.
+I want to talk to my neighbour.
+When is my neighbour coming?
+Tell my neighbour I am okay.
+Is my neighbour here?
+I would like to sleep.
+Can I sleep later?
+Please help me sleep.
+I want to rest.
+I would like to rest.
+Can I rest later?
+Please help me rest.
+I would like to sit up.
+Can I sit up later?
+Please help me sit up.
+I would like to lie down.
+Can I lie down later?
+Please help me lie down.
+I would like to watch TV.
+Can I watch TV later?
+Please help me watch TV.
+I want to watch the news.
+I would like to watch the news.
+Can I watch the news later?
+Please help me watch the news.
+I would like to listen to music.
+Can I listen to music later?
+Please help me listen to music.
+I want to listen to the radio.
+I would like to listen to the radio.
+Can I listen to the radio later?
+Please help me listen to the radio.
+I would like to go outside.
+Can I go outside later?
+Please help me go outside.
+I want to sit by the window.
+I would like to sit by the window.
+Can I sit by the window later?
+Please help me sit by the window.
+I want to read.
+I would like to read.
+Can I read later?
+Please help me read.
+I want to play a game.
+I would like to play a game.
+Can I play a game later?
+Please help me play a game.
+I want to call my family.
+I would like to call my family.
+Can I call my family later?
+Please help me call my family.
+I would like to see my children.
+Can I see my children later?
+Please help me see my children.
+I want to talk to someone.
+I would like to talk to someone.
+Can I talk to someone later?
+Please help me talk to someone.
+I would like to take a shower.
+Can I take a shower later?
+Please help me take a shower.
+I want to wash my hair.
+I would like to wash my hair.
+Can I wash my hair later?
+Please help me wash my hair.
+I want to brush my teeth.
+I would like to brush my teeth.
+Can I brush my teeth later?
+Please help me brush my teeth.
+I want to shave.
+I would like to shave.
+Can I shave later?
+Please help me shave.
+I would like to change my clothes.
+Can I change my clothes later?
+Please help me change my clothes.
+I want to eat something.
+I would like to eat something.
+Can I eat something later?
+Please help me eat something.
+I want to drink something.
+I would like to drink something.
+Can I drink something later?
+Please help me drink something.
+I want to go for a walk in the wheelchair.
+I would like to go for a walk in the wheelchair.
+Can I go for a walk in the wheelchair later?
+Please help me go for a walk in the wheelchair.
+I want to get some fresh air.
+I would like to get some fresh air.
+Can I get some fresh air later?
+Please help me get some fresh air.
+I would like to pray.
+Can I pray later?
+Please help me pray.
+I want to write a message.
+I would like to write a message.
+Can I write a message later?
+Please help me write a message.
+I want to look at photos.
+I would like to look at photos.
+Can I look at photos later?
+Please help me look at photos.
+I want to video call my family.
+I would like to video call my family.
+Can I video call my family later?
+Please help me video call my family.
+I want to go to the garden.
+I would like to go to the garden.
+Can I go to the garden later?
+Please help me go to the garden.
+I want to sit in the chair.
+I would like to sit in the chair.
+Can I sit in the chair later?
+Please help me sit in the chair.
+I feel tired.
+I am feeling tired today.
+I am feeling sleepy today.
+I feel weak.
+I am feeling weak today.
+I am feeling dizzy today.
+I am feeling sick today.
+I feel cold.
+I am feeling cold today.
+I feel hot.
+I am feeling hot today.
+I feel thirsty.
+I am feeling thirsty today.
+I feel hungry.
+I am feeling hungry today.
+I feel happy.
+I am feeling happy today.
+I feel sad.
+I am feeling sad today.
+I am feeling lonely today.
+I feel scared.
+I am feeling scared today.
+I feel worried.
+I am feeling worried today.
+I feel nervous.
+I am feeling nervous today.
+I feel calm.
+I am feeling calm today.
+I feel relaxed.
+I am feeling relaxed today.
+I feel bored.
+I am feeling bored today.
+I feel frustrated.
+I am feeling frustrated today.
+I feel uncomfortable.
+I am feeling uncomfortable today.
+I feel better.
+I feel much better.
+I am feeling much better today.
+I feel worse.
+I feel a bit better.
+I am feeling a bit better today.
+I feel okay.
+I am feeling okay today.
+I feel grateful.
+I am feeling grateful today.
+I feel confused.
+I am feeling confused today.
+I am feeling short of breath today.
+I feel itchy.
+I am feeling itchy today.
+I feel restless.
+I am feeling restless today.
+I would like tea.
+Can I have tea?
+I don't want tea now.
+I would like coffee.
+Can I have coffee?
+I don't want coffee now.
+I would like water.
+Can I have water?
+I don't want water now.
+I would like juice.
+Can I have juice?
+I don't want juice now.
+I would like milk.
+Can I have milk?
+I don't want milk now.
+I would like soup.
+Can I have soup?
+I don't want soup now.
+I would like rice.
+Can I have rice?
+I don't want rice now.
+I would like bread.
+Can I have bread?
+I don't want bread now.
+I would like porridge.
+Can I have porridge?
+I don't want porridge now.
+I would like yogurt.
+Can I have yogurt?
+I don't want yogurt now.
+I would like an apple.
+Can I have an apple?
+I don't want an apple now.
+I would like a banana.
+Can I have a banana?
+I don't want a banana now.
+I would like some fruit.
+Can I have some fruit?
+I don't want some fruit now.
+I would like some biscuits.
+Can I have some biscuits?
+I don't want some biscuits now.
+I would like ice cream.
+Can I have ice cream?
+I don't want ice cream now.
+I would like something sweet.
+Can I have something sweet?
+I don't want something sweet now.
+I would like something warm.
+Can I have something warm?
+I don't want something warm now.
+I would like something cold.
+Can I have something cold?
+I don't want something cold now.
+I would like chicken soup.
+Can I have chicken soup?
+I don't want chicken soup now.
+I would like eggs.
+Can I have eggs?
+I don't want eggs now.
+I would like toast.
+Can I have toast?
+I don't want toast now.
+I would like mashed potatoes.
+Can I have mashed potatoes?
+I don't want mashed potatoes now.
+I would like pudding.
+Can I have pudding?
+I don't want pudding now.
+I would like a smoothie.
+Can I have a smoothie?
+I don't want a smoothie now.
+I would like jelly.
+Can I have jelly?
+I don't want jelly now.
+Please turn on the radio.
+Please turn off the radio.
+Please turn on the heater.
+Please turn off the heater.
+Please turn on the air conditioner.
+Please turn off the air conditioner.
+Please turn on the lamp.
+Please turn off the lamp.
+Please turn on the music.
+Please turn off the music.
+Please wake me up at seven.
+Please wake me up at eight.
+Please wake me up at nine.
+Please wake me up at ten.
+Please wake me up at two o'clock.
+Please wake me up at four o'clock.
+Please wake me up at six o'clock.
+When is dinner?
+When is breakfast?
+When is my medicine?
+When is the next visit?
+When is my therapy?
+When is my bath?
+When is the doctor's round?
+When is my test?

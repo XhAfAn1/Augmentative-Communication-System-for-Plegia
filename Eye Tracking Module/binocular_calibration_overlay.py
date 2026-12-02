@@ -562,7 +562,7 @@ class BinocularCalibrationOverlay(tk.Toplevel):
                     if not is_ok and self.point_retries < self.MAX_POINT_RETRIES:
                         self.point_retries += 1
                         self.phase, self.phase_t0 = "RETRY", t
-                        self.retry_msg = f"Point Unstable ({reason}) — Retrying ({self.point_retries}/{self.MAX_POINT_RETRIES})"
+                        self.retry_msg = f"Point Unstable ({reason}) - Retrying ({self.point_retries}/{self.MAX_POINT_RETRIES})"
                         self._reset_point_buffers()
                     else:
                         self._finalize_calib_point(tx, ty)
@@ -724,7 +724,7 @@ class BinocularCalibrationOverlay(tk.Toplevel):
                                f"{eye_lost[0]} eye lost in {int((1.0 - eye_lost[1]) * 100)}%" if eye_lost else
                                f"{jumped[0]} eye pupil jumped in {int(jumped[1] * 100)}%")
                         print(f"[Calibration] {path_name}: {why} -> retry {self.path_retries}/{self.MAX_PATH_RETRIES}")
-                        self.retry_msg = f"Path Interrupted ({why}) — Retrying Path ({self.path_retries}/{self.MAX_PATH_RETRIES})"
+                        self.retry_msg = f"Path Interrupted ({why}) - Retrying Path ({self.path_retries}/{self.MAX_PATH_RETRIES})"
                         self._path_pupil_window_l.clear()
                         self._path_pupil_window_r.clear()
                     else:
@@ -1219,7 +1219,7 @@ class BinocularCalibrationOverlay(tk.Toplevel):
             self.canvas.create_text(
                 cx, cy,
                 text=(f"Calibration Failed: insufficient pupil signal.\n"
-                      f"Usable static points — Left: {n_l}/9, Right: {n_r}/9 (need at least 4 for an eye in use).\n"
+                      f"Usable static points - Left: {n_l}/9, Right: {n_r}/9 (need at least 4 for an eye in use).\n"
                       "Check camera alignment, boundary cage and lighting."),
                 font=("Segoe UI", 20, "bold"), fill=RED, justify="center")
             self.after(3000, self.cancel)
@@ -1336,7 +1336,7 @@ class BinocularCalibrationOverlay(tk.Toplevel):
             targets = self.calibrator.grid_px
             tx, ty = targets[self.target_idx]
             self.canvas.create_text(self.screen_w // 2, 40,
-                                    text=f"Phase 2: 9-Point Live Validation — Point {self.target_idx + 1} of {len(targets)}",
+                                    text=f"Phase 2: 9-Point Live Validation - Point {self.target_idx + 1} of {len(targets)}",
                                     font=("Segoe UI", 16, "bold"), fill=CYAN)
             self.canvas.create_text(self.screen_w // 2, 68,
                                     text="Look steadily at the target" + (f"  ·  The {POINTER_NAME} crosshair shows your live detected gaze"
@@ -1361,7 +1361,7 @@ class BinocularCalibrationOverlay(tk.Toplevel):
             mean_err = float(np.mean(errs)) if errs else 0.0
 
             if mean_err <= 35.0:
-                grade_str, grade_col = "Grade A [EXCELLENT - CLINICAL]", GREEN
+                grade_str, grade_col = "Grade A [EXCELLENT]", GREEN
             elif mean_err <= 50.0:
                 grade_str, grade_col = "Grade B [GOOD - ACCESSIBLE]", CYAN
             elif mean_err <= 75.0:
@@ -1411,7 +1411,7 @@ class BinocularCalibrationOverlay(tk.Toplevel):
             p_start, p_end = paths[self.pursuit_idx]
             path_name = self.PATH_NAMES[self.pursuit_idx] if self.pursuit_idx < len(self.PATH_NAMES) else f"Path {self.pursuit_idx + 1}"
             self.canvas.create_text(self.screen_w // 2, 40,
-                                    text=f"Stage 2: Smooth Pursuit Path {self.pursuit_idx + 1} of {len(paths)} — {path_name}",
+                                    text=f"Stage 2: Smooth Pursuit Path {self.pursuit_idx + 1} of {len(paths)} - {path_name}",
                                     font=("Segoe UI", 15, "bold"), fill=GOLD)
             self.canvas.create_text(self.screen_w // 2, 68,
                                     text=f"Follow the moving {GOLD_NAME} dot smoothly" + (f"  ·  the {POINTER_NAME} pointer is your live tracked gaze"

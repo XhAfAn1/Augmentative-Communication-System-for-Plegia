@@ -1,0 +1,314 @@
+# Extra phrases for the Patient profile (demo, 2026-11-27). Added with:
+#   venv\Scripts\python.exe add_phrases.py demo_phrases_patient.txt Patient      (app closed)
+# One sentence per line. '#' = comment. '*' at the start = a common phrase: counted as used 3 times, so it is
+# offered first. Within the same count, lines higher up in this file are offered first.
+# Goal: every common sentence start ("I need", "Please", "Can you", "My", ...) has 3+ ready sentences, so the
+# sentence list fills at once from phrase memory, without waiting for the 3B model.
+
+# ---- I need ...
+*I need help.
+*I need water.
+*I need to go to the bathroom.
+*I need my medicine.
+I need to rest for a while.
+I need a tissue.
+I need to be suctioned.
+I need my glasses.
+I need to change my position.
+I need more pillows.
+I need a blanket.
+I need fresh air.
+I need to brush my teeth.
+I need to wash my face.
+I need to talk to you.
+I need some quiet time.
+I need my phone.
+I need the nurse now.
+I need to see the doctor.
+I need something for the pain.
+
+# ---- I want ...
+*I want to sleep.
+*I want to sit up.
+*I want to talk to my family.
+I want to lie down.
+I want to watch TV.
+I want to listen to music.
+I want to go outside.
+I want to read the news.
+I want something to eat.
+I want something to drink.
+I want to see my children.
+I want to call my wife.
+I want to call my husband.
+I want to be alone for a while.
+I want to change my clothes.
+I want to take a shower.
+I want to go home.
+I want to pray.
+
+# ---- I am / I'm ...
+*I am in pain.
+*I am thirsty.
+*I am tired.
+I am hungry.
+I am cold.
+I am hot.
+I am feeling better today.
+I am feeling worse today.
+I am uncomfortable.
+I am scared.
+I am worried.
+I am bored.
+I am okay.
+I am fine, thank you.
+I am not hungry right now.
+I am ready.
+I am finished.
+I am sorry.
+I am happy to see you.
+I am still typing, please wait.
+
+# ---- I feel ...
+*I feel sick.
+I feel dizzy.
+I feel short of breath.
+I feel weak today.
+I feel much better now.
+I feel lonely.
+I feel sad today.
+I feel sleepy.
+I feel nauseous.
+I feel a little better.
+
+# ---- I can't / I don't / I have / I would / I think ...
+I can't breathe well.
+I can't sleep.
+I can't feel my legs.
+I can't see the screen clearly.
+I can't hear you well.
+I don't want to eat now.
+I don't feel well.
+I don't like this.
+I don't need anything, thank you.
+I don't understand, please explain again.
+I have a headache.
+I have pain in my chest.
+I have an itch on my face.
+I have a question.
+I have something to tell you.
+I would like some tea.
+I would like some juice.
+I would like to rest now.
+I would like to see the doctor.
+I think I have a fever.
+I think something is wrong.
+I think I need the nurse.
+I love you.
+I miss you.
+I agree.
+
+# ---- Please ...
+*Please call the nurse.
+*Please help me.
+*Please change my position.
+*Please give me some water.
+Please call the doctor.
+Please call my family.
+Please adjust my pillow.
+Please raise the head of the bed.
+Please lower the head of the bed.
+Please turn me to the left.
+Please turn me to the right.
+Please move my arm.
+Please move my legs.
+Please lift my head a little.
+Please wipe my mouth.
+Please wipe my eyes.
+Please wipe my face.
+Please scratch my nose.
+Please scratch my back.
+Please cover me with a blanket.
+Please take the blanket off.
+Please open the window.
+Please close the window.
+Please open the curtains.
+Please close the curtains.
+Please turn on the light.
+Please turn off the light.
+Please turn on the fan.
+Please turn off the fan.
+Please turn on the TV.
+Please turn off the TV.
+Please turn up the volume.
+Please turn down the volume.
+Please clean my glasses.
+Please check my oxygen.
+Please check my temperature.
+Please give me my medicine.
+Please bring me my phone.
+Please charge my phone.
+Please read this to me.
+Please speak slowly.
+Please speak louder.
+Please be quiet.
+Please wait a moment.
+Please wait, I am typing.
+Please don't leave yet.
+Please stay with me.
+Please come back later.
+Please close the door.
+Please open the door.
+Please let me rest.
+Please wake me up at noon.
+Please tell my family I am okay.
+Please put on some music.
+Please hold my hand.
+
+# ---- Can you / Could you / Will you ...
+*Can you help me?
+*Can you call the nurse?
+Can you stay with me?
+Can you say that again?
+Can you repeat that please?
+Can you sit with me for a while?
+Can you move me up in the bed?
+Can you bring me some water?
+Can you open the window?
+Can you turn off the light?
+Can you call my son?
+Can you call my daughter?
+Can you read me a story?
+Can you check my feet?
+Can you wait a moment?
+Could you help me sit up?
+Could you get the doctor please?
+Could you speak a little slower?
+Could you give me a hug?
+Will you come back tomorrow?
+Will you stay a little longer?
+
+# ---- My ...
+*My back hurts.
+*My mouth is dry.
+My head hurts.
+My throat hurts.
+My chest hurts.
+My stomach hurts.
+My legs hurt.
+My arm hurts.
+My neck is stiff.
+My eyes are tired.
+My feet are cold.
+My nose is itchy.
+My skin is itchy.
+My mask is uncomfortable.
+My tube is uncomfortable.
+My bed is wet.
+My family is coming today.
+
+# ---- Questions: When / What / Where / Who / How / Why / Is / Are / Do / Did
+*When is the doctor coming?
+When is my family coming?
+When can I go home?
+When is lunch?
+When is my next medicine?
+What time is it?
+What day is it today?
+What did the doctor say?
+What is the weather like today?
+What are you doing?
+What is for dinner?
+Where is my phone?
+Where is my family?
+Where are my glasses?
+Who is there?
+Who is coming today?
+*How are you?
+How was your day?
+How long do I have to wait?
+How is my family?
+How are my test results?
+Why are you here?
+Is the doctor here?
+Is everything okay?
+Is it morning or evening?
+Is my family here yet?
+Are you busy?
+Are you leaving now?
+Do you have time to talk?
+Do I have visitors today?
+Did my family call?
+Did you understand me?
+
+# ---- Short answers and social
+*Yes, please.
+*No, thank you.
+*Thank you very much.
+Thank you for your help.
+Thank you for coming.
+Thank you for waiting.
+Yes, I am okay.
+Yes, I understand.
+No, I am fine.
+No, not now.
+No, I don't want that.
+Good morning.
+Good afternoon.
+Good evening.
+Good night.
+Good to see you.
+Hello, how are you?
+Hello, nice to meet you.
+See you tomorrow.
+See you later.
+Take care.
+Have a nice day.
+Sorry, I made a mistake.
+Sorry for the trouble.
+Just a moment please.
+That is okay.
+That is too hot.
+That is too cold.
+That is enough, thank you.
+That hurts.
+It hurts here.
+It is too bright.
+It is too dark.
+It is too loud.
+It is hard to breathe.
+It is okay.
+Let me think.
+Let me rest now.
+Let me finish typing.
+Don't worry about me.
+Don't forget my medicine.
+Tell my family I love them.
+Tell the nurse I need help.
+Call the nurse please.
+Call my family please.
+Turn off the light please.
+Turn on the TV please.
+Give me a moment please.
+Give me some water please.
+Help me please.
+Help me sit up please.
+Stop please.
+Wait please.
+Come here please.
+Leave it there please.
+Bring me my glasses please.
+Open the window please.
+Close the door please.
+
+# ---- more for starts that had fewer than 3
+I need warm socks.
+I need wet wipes.
+My blanket fell off.
+My breathing is difficult.
+Tell the doctor I am in pain.
+Call the doctor please.
+Turn me over please.
+Give me my medicine please.
+Help me turn over please.
+Wait for me please.

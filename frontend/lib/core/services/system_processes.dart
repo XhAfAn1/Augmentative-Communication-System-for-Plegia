@@ -31,7 +31,7 @@ class ManagedService {
 ///  * A program that is already running (started by hand) is used as it is and left running at exit.
 ///  * Started programs are put in a Windows job: if the app crashes, Windows ends them too.
 ///  * Output goes to Combined System/logs/<name>.log.
-///  * Paths come from Combined System/system_config.json.
+///  * Paths come from Combined System/system_config.json (each program has its own venv, made by setup_new_pc.bat).
 class SystemProcesses extends ChangeNotifier {
   SystemProcesses._();
   static final SystemProcesses instance = SystemProcesses._();
@@ -106,11 +106,13 @@ class SystemProcesses extends ChangeNotifier {
     }
   }
 
-  String _python(String key, String fallback) {
+  /// The Python to start a program with (each program has its own venv). null = that file does not exist: the
+  /// program is NOT started with some other Python from PATH (that one lacks the packages: "package missing").
+  String? _python(String key, String fallback) {
     final v = (_cfg[key] as String?) ?? fallback;
-    if (!v.contains('/') && !v.contains('\\')) return v; // on PATH
+    if (!v.contains('/') && !v.contains('\\')) return v; // a bare name like "python" = the one on PATH, on purpose
     final p = File(v).isAbsolute ? v : _join(rootDir!, v);
-    return File(p).existsSync() ? p : 'python';
+    return File(p).existsSync() ? p : null;
   }
 
   /// true = our program answers; false = nothing answers; null = ANOTHER program answers on that port.
@@ -144,7 +146,12 @@ class SystemProcesses extends ChangeNotifier {
       return;
     }
     final isTracker = s.name == 'tracker';
-    final exe = isTracker ? _python('tracker_python', 'python') : _python('backend_python', 'python');
+    final key = isTracker ? 'tracker_python' : 'backend_python';
+    final exe = _python(key, isTracker ? 'Eye Tracking Module/venv/Scripts/python.exe' : 'backend/venv/Scripts/python.exe');
+    if (exe == null) {
+      _set(s, ServiceState.failed, 'Python not found ("$key" in system_config.json): run setup_new_pc.bat once');
+      return;
+    }
     final dir = isTracker ? _join(rootDir!, 'Eye Tracking Module') : _join(rootDir!, 'backend');
     final args = isTracker ? ['-u', 'tracker_service.py', '--parent-pid', '$pid'] : ['-u', 'main.py'];
     _set(s, ServiceState.starting, 'Starting…');
