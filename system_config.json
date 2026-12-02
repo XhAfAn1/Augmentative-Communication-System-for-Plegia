@@ -1,7 +1,7 @@
 ﻿{
-    "_comment":  "Read by the AAC app (frontend) at start. Paths may be absolute or relative to this folder. \u0027python\u0027 = the Python on PATH.",
+    "_comment":  "Read by the AAC app (frontend) at start. Paths may be absolute or relative to this folder. Each program has its own venv (made by setup_new_pc.bat).",
     "backend_python":  "backend/venv/Scripts/python.exe",
+    "tracker_python":  "Eye Tracking Module/venv/Scripts/python.exe",
     "start_tracker":  true,
-    "start_backend":  true,
-    "tracker_python":  "C:\\Python313\\python.exe"
+    "start_backend":  true
 }

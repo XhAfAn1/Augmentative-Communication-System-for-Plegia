@@ -13,7 +13,17 @@ set "FRONT=%ROOT%frontend"
 set "EXE=%FRONT%\build\windows\x64\runner\Release\synaptalk.exe"
 set "AAC_SYSTEM_ROOT=%ROOT:~0,-1%"
 
-where python >nul 2>nul || (echo [!] Python was not found on PATH. The eye tracker needs it. & pause & exit /b 1)
+rem each Python program runs in its own venv in this folder (made by setup_new_pc.bat), never the global Python
+rem (a venv copied from another PC has the file but does not run: checked by starting it)
+set "VENV_OK=1"
+"%ROOT%backend\venv\Scripts\python.exe" -c "" >nul 2>nul || set "VENV_OK=0"
+"%ROOT%Eye Tracking Module\venv\Scripts\python.exe" -c "" >nul 2>nul || set "VENV_OK=0"
+if "%VENV_OK%"=="0" (
+  echo [!] This PC is not set up yet ^(backend\venv or "Eye Tracking Module\venv" is missing or from another PC^).
+  echo     Running setup_new_pc.bat now; start this file again when it has finished.
+  call "%ROOT%setup_new_pc.bat"
+  exit /b 1
+)
 
 rem ---- build if needed --------------------------------------------------------
 set "NEED_BUILD=0"
