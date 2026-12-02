@@ -24,7 +24,6 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   double _dwellDuration = dwellDurationMs.value / 1000.0;
 
-  // TTS Settings
   final TtsService _ttsService = TtsService();
   String _selectedEngine = 'edge_tts';
   String _selectedGender = 'female';
@@ -73,12 +72,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     },
   };
 
-  // GPU & AI Hardware Acceleration
   bool _gpuEnabled = true;
   bool _isLoadingGpu = false;
   String _gpuSubtitle = 'Detecting GPU and AI status...';
 
-  // Prediction profile (backend): each profile learns only from its own spoken sentences (Test vs Patient)
   String? _profile;
   List<String> _profiles = const [];
   int _profilePhrases = 0;
@@ -86,9 +83,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Timer? _profileRetry;
   bool _backendWasUp = false;
 
-  /// GET (switchTo == null) or switch the profile. The backend answers only after its models have loaded, and on
-  /// the CPU a running sentence prediction can delay the answer, so a failed GET is tried again (every 3 s while
-  /// the backend is up) instead of leaving the card on 'not running' until Settings is reopened.
+  /// Loads or switches the prediction profile; retries every 3 s while the backend is up if model inference delays the reply.
   Future<void> _loadProfile([String? switchTo]) async {
     if (switchTo == null && _profileLoading) return;
     _profileLoading = true;
@@ -132,7 +127,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _profileRetry?.cancel();
       setState(() => _profile = null);
     } else {
-      setState(() {}); // starting / failed text in the profile card
+      setState(() {});
     }
     _backendWasUp = up;
   }
@@ -175,7 +170,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _ttsTemperature = _ttsService.temperature;
         _ensureValidVoice();
       });
-      // Ensure synchronized state if valid voice changed
       if (_selectedVoice != _ttsService.voice) {
         _saveTtsSettings();
       }
@@ -381,7 +375,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 value: on,
                 onChanged: (v) {
                   selectionSoundEnabled.value = v;
-                  selectionFeedback(); // let the user hear it when switching on
+                  selectionFeedback();
                 },
                 icon: Icons.volume_up_outlined,
                 iconColor: const Color(0xFF22c55e),
@@ -426,7 +420,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ]),
           const SectionHeader('EMG / Muscle Signal Input'),
-          const EmgCard(), // switch + EMG View together (same card as Eye Tracking > Sensors)
+          const EmgCard(),
           const SectionHeader('Prediction Profile'),
           SettingCard(children: [
             ListTile(
@@ -462,7 +456,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ]),
           const SectionHeader('Text-to-Speech (TTS) Configuration'),
           SettingCard(children: [
-            // 1. Engine Dropdown
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Row(
@@ -512,7 +505,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             const Divider(),
 
-            // 2. Gender Selection
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Row(
@@ -569,7 +561,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             const Divider(),
 
-            // 3. Voice Persona Dropdown
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Row(
@@ -611,7 +602,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             const Divider(),
 
-            // 4. Speech Rate Slider (Edge-TTS and Windows voice; Pocket TTS has no rate setting)
+            // Pocket TTS has no speech-rate setting.
             if (TtsService.usesRate(_selectedEngine))
             ListTile(
               leading: const Icon(Icons.speed, color: AppColors.primaryBlue),
@@ -631,7 +622,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             if (TtsService.usesRate(_selectedEngine)) const Divider(),
 
-            // 5. Pitch Slider (Edge-TTS only)
             if (TtsService.usesPitch(_selectedEngine))
             ListTile(
               leading: const Icon(Icons.graphic_eq, color: AppColors.primaryBlue),
@@ -651,7 +641,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             if (TtsService.usesPitch(_selectedEngine)) const Divider(),
 
-            // 6. Voice Expressiveness (Temperature) — Pocket TTS specific
             if (_selectedEngine == 'pocket_tts') ...[
               ListTile(
                 leading: const Icon(Icons.tune_rounded, color: AppColors.primaryBlue),
@@ -697,7 +686,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const Divider(),
             ],
 
-            // 7. Test Voice Button
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: SizedBox(

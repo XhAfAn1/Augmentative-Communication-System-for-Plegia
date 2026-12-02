@@ -1,19 +1,14 @@
 #!/usr/bin/env python3
 """
-binocular_calibration_overlay.py
-================================
 Interactive fullscreen calibration overlay for the binocular tracker.
 
 Stages:
-  1. CALIB   : 9 static points (approach ring -> 360° collect arc -> flash).
-               A preliminary model is fitted after point 9.
-  2. PURSUIT : 8 smooth-pursuit paths, 1.3 s settle break before each one,
-               live cyan gaze pointer, progressive re-fit after every path.
+  1. CALIB   : 9 static points -> preliminary fit -> 9-point revisit + acceptance gate.
+  2. PURSUIT : smooth-pursuit paths with live gaze pointer and milestone re-fits.
   3. VAL     : 4 unseen validation points (accuracy + screen-space jitter).
-  4. DONE    : final joint fit, JSON + telemetry + chart, callback.
+  4. DONE    : final joint fit, JSON + telemetry + async diagnostic chart.
 
-The overlay never runs a pupil detector itself: it reads the shared EyeSamples
-published by BinocularController and consumes each camera frame exactly once.
+Reads shared EyeSamples from BinocularController without running a pupil detector.
 [ESC] cancels at any time.
 """
 
@@ -50,19 +45,17 @@ def _chart_loop():
     while True:
         metrics, pursuit, archive_png, tag = _chart_jobs.get()
         try:
-            generate_binocular_chart(metrics, archive_png, pursuit)         # writes a temp file, then renames
+            generate_binocular_chart(metrics, archive_png, pursuit)
             tmp = CHART_ROOT + ".tmp.png"
             shutil.copy2(archive_png, tmp)
-            os.replace(tmp, CHART_ROOT)          # the app / launcher never read a half-written chart
+            os.replace(tmp, CHART_ROOT)          # atomic replace so readers never see a half-written chart
             print(f"[{tag}] chart ready: {archive_png}")
         except Exception as e:
             print(f"[{tag}] chart failed: {e}")
 
 
 def render_chart_async(metrics: Dict[str, Any], pursuit_records, archive_png: str, tag: str):
-    """Draws the diagnostic chart (~1.3 s) in ONE background worker after the calibration was saved, so the
-    completion screen is not frozen. Jobs run in order (a later fine-tune chart is never overwritten by an older
-    one). The app (chart_version = file time in /status) and the launcher (_poll) show the new chart when it lands."""
+    """Queue diagnostic chart rendering in a single background worker so the completion flow is non-blocking."""
     global _chart_worker
     job = (copy.deepcopy(metrics), list(pursuit_records or []), archive_png, tag)
     with _chart_start_lock:
@@ -71,11 +64,7 @@ def render_chart_async(metrics: Dict[str, Any], pursuit_records, archive_png: st
             _chart_worker.start()
     _chart_jobs.put(job)
 
-# Colours of the three calibration screens (full calibration, Level 2 fine-tune, Quick Re-centre), in the AAC app's
-# colours. Setting "calibration_background": "dark" (default, same near-black screen as before) or "light" (the app's
-# light background), so the user can test which background gives the better calibration (screen brightness changes
-# pupil size). Names kept from the old dark-only design: CYAN = main accent + gaze pointer, TEXT_WHITE = main text
-# and dot centres, GOLD = amber/orange accent (pursuit dot, warnings).
+# Dark and light calibration palettes selectable via "calibration_background" (affects screen brightness / pupil size).
 PALETTES = {
     "dark": dict(BG_COLOR="#080c14", CYAN="#00bcd4", GREEN="#43a047", GOLD="#fb8c00", RED="#e53935",
                  TEXT_WHITE="#ffffff", TEXT_MUTED="#8b9bb4", GRID_GUIDE="#162030", BORDER="#243b6e",
@@ -86,7 +75,7 @@ PALETTES = {
                   HUD_FILL="#ffffff", RING_TRACK="#dce5f1", PATH_GUIDE="#b0c8f0", TRAIL="#90b8e8",
                   POINTER_NAME="blue", GOLD_NAME="orange"),
 }
-# module constants = the dark palette; use_palette() replaces them when a calibration screen opens
+# Module constants default to dark; use_palette() updates globals when an overlay opens.
 BG_COLOR, CYAN, GREEN, GOLD, RED = "#080c14", "#00bcd4", "#43a047", "#fb8c00", "#e53935"
 TEXT_WHITE, TEXT_MUTED, GRID_GUIDE, BORDER = "#ffffff", "#8b9bb4", "#162030", "#243b6e"
 HUD_FILL, RING_TRACK, PATH_GUIDE, TRAIL = "#0d141e", "#1a2736", "#202c3d", "#005f6b"
@@ -105,20 +94,19 @@ def background_of(controller) -> str:
 
 
 def use_palette(controller) -> dict:
-    """Called when a calibration screen opens: sets this module's colour constants for the chosen background and
-    returns the palette (finetune_overlay copies it). Only one calibration screen is open at a time."""
+    """Apply the configured calibration palette to module globals and return it."""
     p = PALETTES[background_of(controller)]
     globals().update(p)
     return p
 
 
 def pointer_enabled(controller) -> bool:
-    """'Show gaze pointer during calibration' setting (launcher / app); read every frame so a toggle acts at once."""
+    """Return whether the live calibration gaze pointer should be drawn."""
     return bool(getattr(controller, "cfg", {}).get("show_gaze_pointer", True))
 
 
 def draw_gaze_pointer(canvas, pos, trail, big: bool = True):
-    """The cyan live-gaze pointer (same look in full calibration, Level 2 fine-tune and Quick Re-centre)."""
+    """Draw the live gaze pointer crosshair and optional trail."""
     if pos is None:
         return
     if big:
@@ -137,8 +125,7 @@ def draw_gaze_pointer(canvas, pos, trail, big: bool = True):
 
 
 class GazePointer:
-    """Live pointer for fine-tune and re-centre: same smoother, Smoothing Alpha, blink reset and trail as the full
-    calibration's pointer. Display only: it never feeds the collected data."""
+    """Display-only live pointer sharing the mouse smoother, alpha, and blink-reset behavior."""
 
     def __init__(self, controller, sw: int, sh: int):
         self.controller, self.sw, self.sh = controller, sw, sh
@@ -157,7 +144,7 @@ class GazePointer:
         if pred is None:
             return
         now = time.perf_counter()
-        if now - self._last_t > 0.35:                     # signal was gone: start again where the eye is now
+        if now - self._last_t > 0.35:                     # reset smoother after signal dropout
             self.smoother.reset()
             self.trail = []
         self._last_t = now
@@ -176,42 +163,28 @@ class GazePointer:
 class BinocularCalibrationOverlay(tk.Toplevel):
     """Fullscreen dual-sensor calibration overlay with live pursuit tracking pointer."""
 
-    START_SECS        = 1.0   # when the calibration opens: first dot shown still before its ring starts (user 2026-11-25)
+    START_SECS        = 1.0   # initial hold on first dot before approach ring starts
     APPROACH_SECS     = 1.3   # ring shrinks; eye settles on target
     COLLECT_SECS      = 1.1   # arc sweeps 360°; frames are collected
     FLASH_SECS        = 0.40  # confirmation flash
     RETRY_SECS        = 1.2   # pause to display warning message before retrying
-    STATIC_VAL_APPROACH_SECS = 0.8 # settle time for the second look (the eye needs ~0.5 s to arrive)
+    STATIC_VAL_APPROACH_SECS = 0.8 # settle time for revisit (~0.5 s saccade latency)
     STATIC_VAL_COLLECT_SECS  = 0.8 # dwell collection time with live gaze reticle
     GATE_TIMEOUT_SECS = 4.0   # seconds before auto-proceeding to dynamic pursuit
-    TRACK_BREAK_SECS  = 1.6   # settle break before each pursuit path (was 1.3; +0.3 s, user 2026-11-25)
-    TRACK_SECS        = 6.0   # slow duration of one pursuit path (smooth physiological pursuit < 6 deg/s)
+    TRACK_BREAK_SECS  = 1.6   # settle break before each pursuit path
+    TRACK_SECS        = 6.0   # smooth physiological pursuit (< 6 deg/s)
     REACTION_LAG_S    = 0.15  # oculomotor pursuit lag used for target compensation
     SAMPLE_MIN_CONF   = 0.15  # detections below this are ignored
     MIN_STATIC_SAMPLES = 4    # minimum accepted frames for a static point to count
     POINT_MIN_SAMPLES = 8     # minimum accepted frames during 1.1s for quality pass
-    # [C3] max mean radial jitter (camera px) of a static point. 1 camera px is ~8-10 screen px; a steady
-    # fixation measures 0.3-1 px, a detector stuck on lashes or a moving eye 3-40 px. Was 14 (accepted almost all).
+    # Max mean radial jitter (camera px; ~8-10 screen px/cam px) to reject lash-stuck or moving-eye fixations
     POINT_MAX_JITTER_PX = 3.0
-    MAX_POINT_RETRIES = 2     # max automatic retries per static point
-    # HIDDEN SWITCH (2026-11-24, user): True = old behaviour (re-fit after EVERY pursuit path). False = the live pointer
-    # stays on the 9-dot map during the paths and the map is re-fitted once after the last path. The saved
-    # calibration does not change (the final fit uses only pupils/targets, never the live pointer); only the pointer
-    # shown during the paths and the pursuit numbers in summary.txt / chart (measured with the live map) differ.
+    MAX_POINT_RETRIES = 2
+    # False keeps the 9-dot map for the live pointer until milestone refits; final joint fit is identical.
     PROGRESSIVE_REFIT = False
-    # HIDDEN SWITCH (2026-11-25, user): extra map updates after these many paths (4 = top + middle lines, 8 = + bottom
-    # + cross lines), so the bottom / cross / vertical lines use a map that already knows that part of the screen.
-    # 18 recorded sessions, pointer error: bottom 65 -> 42 px, cross 66 -> 53, vertical 83 -> 57, gap between the two
-    # vertical lines 121 -> 4 px. The final map (after the last path) is unchanged. () = old behaviour.
     REFIT_AFTER_PATHS = (4, 8)
-    MAX_PATH_RETRIES  = 2     # max automatic retries per pursuit path (was 1; 2 like the dots, user 2026-11-25)
-    # [2026-11-25, user] a path is also retried when an eye's pupil JUMPED (eyelash / shadow taken as the pupil: still
-    # "tracked", so the lost-frames check missed it): share of that eye's frames further than PATH_JUMP_PX from the
-    # line after removing the line's own shift (same test as the fit's PURSUIT_GATE_PX). 48 recorded calibrations:
-    # > 20 % in 8 lines / 8 sessions (27-100 % = clear detector jumps); 15 % would also catch map-bend cases.
-    # [2026-11-25, user] the 4 final check dots: a dot whose landing is more than this from where the other dots put it
-    # (their shared shift = head/headset movement removed) or that has no reading is looked at ONCE more; the new
-    # reading replaces the old one. 47 recorded calibrations: 7 of 188 dots (6 sessions), e.g. one 370 px off.
+    MAX_PATH_RETRIES  = 2
+    # Retake/retry thresholds for validation outliers and mid-path pupil jumps (lash/shadow catches).
     VAL_RETAKE_PX     = 50.0
     PATH_MAX_JUMPED   = 0.20
     PATH_JUMP_PX      = 150.0
@@ -238,7 +211,7 @@ class BinocularCalibrationOverlay(tk.Toplevel):
         self.on_complete = on_complete
         self.on_cancel = on_cancel
         use_palette(controller)
-        self.background = background_of(controller)       # saved with the calibration (dark vs light test)
+        self.background = background_of(controller)
 
         self.attributes("-fullscreen", True)
         self.attributes("-topmost", True)
@@ -256,20 +229,17 @@ class BinocularCalibrationOverlay(tk.Toplevel):
 
         self.calibrator = BinocularCalibrator(self.screen_w, self.screen_h)
 
-        # the on-screen gaze pointer uses the SAME smoother and Smoothing Alpha as the mouse (launcher slider), so
-        # calibration and mouse control feel the same; a calmer pointer is also not chased by the eyes
+        # Share mouse smoother/alpha so calibration pointer matches cursor feel and stays calm
         self.pointer_smoother = GazeSmoother(alpha=self._mouse_alpha(), grace_s=0.24)
         self.live_raw_pos: Optional[Tuple[float, float]] = None   # unsmoothed gaze (used for the 9-point check)
         self._last_gaze_t = 0.0
 
-        # State machine
         self.stage = "CALIB"      # CALIB -> PURSUIT -> VAL -> DONE
         self.phase = "START"      # START (once) | APPROACH | COLLECT | RETRY | FLASH | TRACK
         self.target_idx = 0
         self.pursuit_idx = 0
         self.phase_t0 = time.time()
 
-        # Retry tracking state
         self.point_retries = 0
         self.path_retries = 0
         self.retry_msg = ""
@@ -278,30 +248,26 @@ class BinocularCalibrationOverlay(tk.Toplevel):
         self._clean_l: Optional[Point] = None      # last filtered pupil per eye (pointer on ticks without a new frame)
         self._clean_r: Optional[Point] = None
 
-        # Frame bookkeeping (consume each camera frame once)
+        # Consume each camera frame once
         self._last_seq_l = -1
         self._last_seq_r = -1
-        self._new_l = self._new_r = False      # did this eye deliver a new frame on this tick
+        self._new_l = self._new_r = False
 
-        # Static calibration accumulation (None = eye unusable at that point)
         self.calib_left_medians: List[Optional[Point]] = []
         self.calib_right_medians: List[Optional[Point]] = []
         self.calib_targets: List[Tuple[int, int]] = []
-        # [E1/E2] error checks: second look at each dot (live revisit), slip, and the re-check queue
         self.revisit: Dict[str, List[Optional[Point]]] = {"left": [], "right": []}
         self.slip: Dict[str, Tuple[float, float]] = {"left": (0.0, 0.0), "right": (0.0, 0.0)}
-        self.recheck_kind = ""            # "E1" (after the revisit) or "E2" (after the pursuit paths)
+        self.recheck_kind = ""            # "E1" (after revisit) or "E2" (after pursuit paths)
         self.recheck_queue: List[int] = []
         self.recheck_info: Dict[str, Any] = {}
-        # [S1/S2] soft learning: every reading of a dot is kept and combined by weight; the map is nudged, never reset
         self.first_looks: Dict[str, List[Optional[Point]]] = {"left": [], "right": []}
         self.extra_looks: Dict[str, Dict[int, List[Point]]] = {"left": {}, "right": {}}   # re-check looks (slip removed)
-        self.combined: Dict[str, List[Optional[Point]]] = {"left": [], "right": []}       # before the grid nudge
+        self.combined: Dict[str, List[Optional[Point]]] = {"left": [], "right": []}       # before grid nudge
         self.anchor_weights: Dict[str, List[float]] = {}
         self.grid_shape = load_grid_shape()
         self.static_quality: Dict[str, List[float]] = {"left": [], "right": []}
 
-        # Current point raw samples
         self.curr_left_samples: List[Point] = []
         self.curr_right_samples: List[Point] = []
         self.curr_left_confs: List[float] = []
@@ -309,11 +275,10 @@ class BinocularCalibrationOverlay(tk.Toplevel):
         self.curr_frames_l = 0
         self.curr_frames_r = 0
 
-        # Pursuit & validation
         self.pursuit_records: List[Dict[str, Any]] = []
         self.val_records: List[Dict[str, Any]] = []
-        self.val_fused: List[Tuple[float, float]] = []      # per-tick fused gaze of the current check dot (jitter)
-        self.val_retake_done = False                         # the 4 check dots are done; now in the one-more-look round
+        self.val_fused: List[Tuple[float, float]] = []      # per-tick fused gaze for validation jitter
+        self.val_retake_done = False
         self.val_retake_queue: List[int] = []
         self.static_val_records: List[Dict[str, Any]] = []
         self.static_val_gaze_samples: List[Tuple[float, float]] = []
@@ -322,7 +287,6 @@ class BinocularCalibrationOverlay(tk.Toplevel):
 
         self._active = True
         self._anim_timer = None
-        # optional raw-frame recording of the whole calibration (launcher checkbox), with target positions
         self._rec = None
         if self.controller.cfg.get("record_calibration"):
             self._rec = self.controller.start_recording("calibration", screen=(self.screen_w, self.screen_h))
@@ -360,9 +324,6 @@ class BinocularCalibrationOverlay(tk.Toplevel):
             rec.discard(wait)
             self._rec = None
 
-    # =========================================================================
-    # Shared-sample access
-    # =========================================================================
     def _read_eyes(self):
         """
         Returns (new_frame, lp, lc, rp, rc) from the controller's latest samples.
@@ -386,9 +347,7 @@ class BinocularCalibrationOverlay(tk.Toplevel):
         self.curr_frames_l = self.curr_frames_r = 0
 
     def _accumulate_static(self, lp, lc, rp, rc):
-        """Each camera frame is stored once: an eye's reading is added only on a tick where THAT eye has a new
-        frame (the ticks run at ~60/s and either camera can trigger one; before, the other eye's unchanged reading
-        was added again, ~40 % duplicates, and the accepted-frame quality always read 100 %)."""
+        """Record each eye's sample only on ticks where that camera delivered a new frame (avoids duplicates)."""
         if self._new_l:
             self.curr_frames_l += 1
             if lp is not None:
@@ -415,7 +374,7 @@ class BinocularCalibrationOverlay(tk.Toplevel):
         self.live_raw_pos = None
         if pred is not None:
             now = time.perf_counter()
-            if now - self._last_gaze_t > 0.35:            # signal was gone: start again where the eye is now
+            if now - self._last_gaze_t > 0.35:            # reset smoother after signal dropout
                 self.pointer_smoother.reset()
             self._last_gaze_t = now
             self.live_raw_pos = (float(pred[0]), float(pred[1]))
@@ -428,9 +387,6 @@ class BinocularCalibrationOverlay(tk.Toplevel):
                 self.gaze_trail.pop(0)
         return {"pred": pred, "mode": mode, "details": details}
 
-    # =========================================================================
-    # Quality & Filtering Helpers
-    # =========================================================================
     def _check_point_quality(self) -> Tuple[bool, str]:
         """
         Evaluates pupil stability collected during the static COLLECT phase.
@@ -483,10 +439,7 @@ class BinocularCalibrationOverlay(tk.Toplevel):
         return (mx, my)
 
     def _path_eye_lost(self, recs) -> Optional[Tuple[str, float]]:
-        """(eye, tracked share) when ONE eye had a pupil in fewer than PATH_MIN_TRACKED of its own camera frames on
-        this line (the line check above counts a frame as tracked if EITHER eye has a pupil). Counted per camera
-        frame (seq), because a row stores an eye's pupil only on that camera's new frames. 45 recorded calibrations:
-        lowest 55 %, so this is a safety net (never triggered there)."""
+        """Return (eye, tracked_share) if one eye was tracked in fewer than PATH_MIN_TRACKED of its own camera frames."""
         worst = None
         for eye in self._eyes_on():
             seen: Dict[int, bool] = {}
@@ -494,7 +447,7 @@ class BinocularCalibrationOverlay(tk.Toplevel):
                 s = r.get(f"seq_{eye}")
                 if s is not None:
                     seen[s] = seen.get(s, False) or r.get(f"{eye}_pupil") is not None
-            if len(seen) < 20:                   # camera delivered (almost) nothing: a retry would not help
+            if len(seen) < 20:                   # too few camera frames delivered; retry will not help
                 continue
             share = sum(seen.values()) / len(seen)
             if share < self.PATH_MIN_TRACKED and (worst is None or share < worst[1]):
@@ -580,11 +533,9 @@ class BinocularCalibrationOverlay(tk.Toplevel):
                 if elapsed >= self.FLASH_SECS:
                     self.target_idx += 1
                     if self.target_idx >= len(targets):
-                        # 1. map v1: the 9 first looks, each nudged toward where the learned grid says it should be [S1]
                         self._apply_grid_nudge(from_first_looks=True)
                         self.calibrator.fit(self.calib_left_medians, self.calib_right_medians, self.calib_targets,
                                             static_quality=self.static_quality)
-                        # 2. Transition to Phase 2: Interactive 9-Point Validation
                         self.stage, self.target_idx, self.phase = "STATIC_VAL", 0, "APPROACH"
                         self.static_val_records = []
                         self.static_val_gaze_samples = []
@@ -594,7 +545,6 @@ class BinocularCalibrationOverlay(tk.Toplevel):
                         self.phase = "APPROACH"
                     self.phase_t0 = t
 
-        # ----------------------------------------------------------- STATIC_VAL
         elif self.stage == "STATIC_VAL":
             targets = self.calibrator.grid_px
             tx, ty = targets[self.target_idx]
@@ -609,11 +559,11 @@ class BinocularCalibrationOverlay(tk.Toplevel):
                     self._reset_point_buffers()
 
             elif self.phase == "COLLECT":
-                # measured on the UNSMOOTHED gaze, so a calm (slow) pointer does not make the error look worse
+                # Measure on unsmoothed gaze so pointer smoothing does not inflate error
                 if new and self.live_raw_pos is not None:
                     self.static_val_gaze_samples.append(self.live_raw_pos)
                 if new:
-                    self._accumulate_static(lp, lc, rp, rc)     # second look at this dot, for the repeat check
+                    self._accumulate_static(lp, lc, rp, rc)     # collect revisit sample for repeat check
                 if elapsed >= self.STATIC_VAL_COLLECT_SECS:
                     if self.static_val_gaze_samples:
                         arr = np.array(self.static_val_gaze_samples, dtype=np.float64)
@@ -637,12 +587,11 @@ class BinocularCalibrationOverlay(tk.Toplevel):
 
                     self.target_idx += 1
                     if self.target_idx >= len(targets):
-                        self._start_repeat_check(t)               # [E1] -> RECHECK or the acceptance gate
+                        self._start_repeat_check(t)
                     else:
                         self.phase = "APPROACH"
                         self.phase_t0 = t
 
-        # ----------------------------------------------------------- RECHECK [E1/E2]
         elif self.stage == "RECHECK":
             tx, ty = self.calibrator.grid_px[self.target_idx]
             if self.phase == "APPROACH":
@@ -660,12 +609,10 @@ class BinocularCalibrationOverlay(tk.Toplevel):
                     else:
                         self._finish_recheck(t)
 
-        # ----------------------------------------------------------- ACCEPTANCE_GATE
         elif self.stage == "ACCEPTANCE_GATE":
             if elapsed >= self.GATE_TIMEOUT_SECS:
                 self._on_gate_proceed()
 
-        # ----------------------------------------------------------- PURSUIT
         elif self.stage == "PURSUIT":
             paths = self.calibrator.pursuit_px
             p_start, p_end = paths[self.pursuit_idx]
@@ -687,16 +634,16 @@ class BinocularCalibrationOverlay(tk.Toplevel):
                 ty = int(round(p_start[1] + (p_end[1] - p_start[1]) * frac))
                 vx = (p_end[0] - p_start[0]) / self.TRACK_SECS
                 vy = (p_end[1] - p_start[1]) / self.TRACK_SECS
-                # Where the eye actually is while following: the target's position REACTION_LAG_S ago
+                # Compensate for oculomotor pursuit reaction lag
                 lag_frac = max(0.0, (elapsed - self.REACTION_LAG_S) / self.TRACK_SECS)
                 tx_comp = int(round(p_start[0] + (p_end[0] - p_start[0]) * min(1.0, lag_frac)))
                 ty_comp = int(round(p_start[1] + (p_end[1] - p_start[1]) * min(1.0, lag_frac)))
 
-                # Standard reference constraint: for horizontal paths, lock compensated target Y to path elevation
+                # Lock compensated Y to path elevation on horizontal paths
                 if abs(p_start[1] - p_end[1]) < 2.0:
                     ty_comp = int(round(p_start[1]))
 
-                # Rolling median pupil smoothing for pursuit frames: each camera frame enters its eye's window once
+                # Each camera frame enters its eye's 5-frame median window once
                 if self._new_l:
                     self._clean_l = self._filter_path_pupil(lp, self._path_pupil_window_l)
                 if self._new_r:
@@ -707,7 +654,6 @@ class BinocularCalibrationOverlay(tk.Toplevel):
                                                elapsed, frac, path_name, (self._new_l, self._new_r))
 
                 if elapsed >= self.TRACK_SECS:
-                    # Check path tracking quality
                     curr_path_recs = [r for r in self.pursuit_records if r.get("path_idx") == self.pursuit_idx]
                     tracked_cnt = sum(1 for r in curr_path_recs if not r.get("is_blink") and (r.get("left_pupil") or r.get("right_pupil")))
                     ratio = tracked_cnt / max(1, len(curr_path_recs))
@@ -717,7 +663,6 @@ class BinocularCalibrationOverlay(tk.Toplevel):
 
                     if (lost or eye_lost or jumped) and self.path_retries < self.MAX_PATH_RETRIES:
                         self.path_retries += 1
-                        # Purge corrupted frames for this path
                         self.pursuit_records = [r for r in self.pursuit_records if r.get("path_idx") != self.pursuit_idx]
                         self.phase, self.phase_t0 = "RETRY", t
                         why = (f"{int((1.0 - ratio) * 100)}% lost" if lost else
@@ -728,9 +673,7 @@ class BinocularCalibrationOverlay(tk.Toplevel):
                         self._path_pupil_window_l.clear()
                         self._path_pupil_window_r.clear()
                     else:
-                        # Path completed! Re-fit with everything collected so far - after paths REFIT_AFTER_PATHS and
-                        # the LAST path (every path only with PROGRESSIVE_REFIT: a map fitted on the top line only bent
-                        # the live pointer on the middle line up to ~100 px); the final map is the same either way
+                        # Refit at milestone paths and final path (or every path when PROGRESSIVE_REFIT is True)
                         done = self.pursuit_idx + 1
                         if self.PROGRESSIVE_REFIT or done in self.REFIT_AFTER_PATHS or done >= len(paths):
                             self.calibrator.fit(self.calib_left_medians, self.calib_right_medians, self.calib_targets,
@@ -739,9 +682,9 @@ class BinocularCalibrationOverlay(tk.Toplevel):
                         self.path_retries = 0
                         self.retry_msg = ""
                         if self.pursuit_idx >= len(paths):
-                            self._start_path_check(t)                 # [E2] -> RECHECK or VAL
+                            self._start_path_check(t)
                         else:
-                            # the settle break starts after the refit, so it keeps its full TRACK_BREAK_SECS
+                            # Reset timer after refit so settle break keeps full TRACK_BREAK_SECS
                             self.phase, self.phase_t0 = "APPROACH", time.time()
 
             elif self.phase == "RETRY":
@@ -750,7 +693,6 @@ class BinocularCalibrationOverlay(tk.Toplevel):
                     self.retry_msg = ""
                     self.gaze_trail = []
 
-        # --------------------------------------------------------------- VAL
         elif self.stage == "VAL":
             targets = self.calibrator.val_px
             tx, ty = targets[self.target_idx]
@@ -777,7 +719,7 @@ class BinocularCalibrationOverlay(tk.Toplevel):
                 if new:
                     self._update_live_pointer(lp, lc, rp, rc)
                 if elapsed >= self.FLASH_SECS:
-                    if self.val_retake_done:                      # one-more-look round
+                    if self.val_retake_done:
                         self.val_retake_queue.pop(0)
                     else:
                         self.target_idx += 1
@@ -796,9 +738,6 @@ class BinocularCalibrationOverlay(tk.Toplevel):
         if self._active:
             self._anim_timer = self.after(16, self._tick)
 
-    # =========================================================================
-    # Recording helpers
-    # =========================================================================
     def _record_pursuit_frame(self, lp, lc, rp, rc, tx, ty, tx_comp, ty_comp, vx, vy, elapsed, frac, path_name,
                               fresh=(True, True)):
         """fresh = (left, right) delivered a new camera frame on this tick; an eye without one still feeds the live
@@ -897,9 +836,7 @@ class BinocularCalibrationOverlay(tk.Toplevel):
         jit_l = self._screen_jitter(self.curr_left_samples, "left") if med_l else None
         jit_r = self._screen_jitter(self.curr_right_samples, "right") if med_r else None
 
-        # Fused jitter: the fused gaze of every tick of this dot (both eyes' latest readings at the SAME moment).
-        # Before 2026-11-25 sample i of the left list was paired with sample i of the right list, but each eye's
-        # list only grows on that camera's own new frames, so the pairs were from different moments.
+        # Fused jitter across per-tick synchronised readings (both eyes at the same timestamp)
         jit_f = None
         if med_l and med_r and len(self.val_fused) >= self.MIN_STATIC_SAMPLES:
             arr = np.array(self.val_fused)
@@ -944,9 +881,6 @@ class BinocularCalibrationOverlay(tk.Toplevel):
             print(f"[Calibration] check dots off from the others ({info}; limit {self.VAL_RETAKE_PX:.0f}) -> one more look")
         return bad
 
-    # =========================================================================
-    # Error checks [E1] repeat check after the revisit, [E2] path check after the pursuit paths
-    # =========================================================================
     def _anchors(self, eye: str) -> List[Optional[Point]]:
         return self.calib_left_medians if eye == "left" else self.calib_right_medians
 
@@ -1083,13 +1017,13 @@ class BinocularCalibrationOverlay(tk.Toplevel):
     def _finish_recheck(self, t: float):
         if self.recheck_kind == "E1":
             self._combine_looks()
-            self._apply_grid_nudge()                               # map v1.5: all looks combined, then nudged
+            self._apply_grid_nudge()
             self.calibrator.fit(self.calib_left_medians, self.calib_right_medians, self.calib_targets,
                                 static_quality=self.static_quality)
-            self.stage, self.phase, self.phase_t0 = "ACCEPTANCE_GATE", "WAIT", time.time()   # timers start after the fit
+            self.stage, self.phase, self.phase_t0 = "ACCEPTANCE_GATE", "WAIT", time.time()   # timers start after fit
             self._setup_gate_keys()
         else:
-            self._soften_with_paths()                              # map v2: consistency-weighted, with the paths
+            self._soften_with_paths()
             self.calibrator.fit(self.calib_left_medians, self.calib_right_medians, self.calib_targets,
                                 pursuit_records=self.pursuit_records, static_quality=self.static_quality,
                                 anchor_weights=self.anchor_weights)
@@ -1097,9 +1031,8 @@ class BinocularCalibrationOverlay(tk.Toplevel):
         self.recheck_kind, self.recheck_queue = "", []
 
     def _learn_grid_shape(self):
-        """[S1] after a full calibration: the reference curve moves SHAPE_LEARN_RATE toward this session's curve
-        (only from a complete, consistent set of combined readings)."""
-        if not GRID_SHAPE_ENABLED:                     # hidden switch in binocular_calibrator.py: nothing learned
+        """Update the learned reference grid curve from a complete, consistent set of combined readings."""
+        if not GRID_SHAPE_ENABLED:
             return
         changed = False
         for eye in self._eyes_on():
@@ -1118,9 +1051,6 @@ class BinocularCalibrationOverlay(tk.Toplevel):
             save_grid_shape(self.grid_shape)
             print(f"[Calibration] grid shape updated (sessions learned: {self.grid_shape['n']})")
 
-    # =========================================================================
-    # Acceptance Gate Handlers (User Decision Interface)
-    # =========================================================================
     def _setup_gate_keys(self):
         self.bind("<space>", lambda e: self._on_gate_redo())
         self.bind("r", lambda e: self._on_gate_redo())
@@ -1170,9 +1100,6 @@ class BinocularCalibrationOverlay(tk.Toplevel):
         self._path_pupil_window_l.clear()
         self._path_pupil_window_r.clear()
 
-    # =========================================================================
-    # Completion
-    # =========================================================================
     def _finish_calibration(self):
         self.stage = "DONE"
         self.canvas.delete("all")
@@ -1200,18 +1127,15 @@ class BinocularCalibrationOverlay(tk.Toplevel):
             session_dir = os.path.join(_THIS_DIR, "data", "calibrations", session_folder)
             os.makedirs(session_dir, exist_ok=True)
 
-            # 1. Save full historical archive and sync root JSONs
             self.calibrator.save_archive(session_dir, alg, root_dir=_THIS_DIR)
             self._saved = True
             if self._rec is not None:
                 self._rec.link("calibration_archive", session_folder)
 
-            # 2. Diagnostic chart (session archive + root copy) drawn in the background: no frozen screen
             render_chart_async(self.calibrator.metrics, self.calibrator.pursuit_records,
                                os.path.join(session_dir, "calibration_chart.png"), "Calibration")
 
-            # no "Calibration Complete" message screen (user, 2026-11-24): close as soon as it is saved;
-            # grade and errors are in summary.txt, the chart and the app's Calibration card
+            # Close immediately once saved; metrics are available in summary.txt, the chart, and the app card.
             self.after(10, self._close_and_notify)
         else:
             n_l = sum(1 for s in self.calib_left_medians if s is not None)
@@ -1256,11 +1180,8 @@ class BinocularCalibrationOverlay(tk.Toplevel):
             self._discard_recording(wait=True)
         super().destroy()
 
-    # =========================================================================
-    # Renderer
-    # =========================================================================
     def _draw_pointer(self, big: bool = True):
-        # only the drawing is switched off: live_gaze_pos is still computed (the 9-point check records it)
+        # Only rendering is gated here; live_gaze_pos is still computed for 9-point validation.
         if pointer_enabled(self.controller):
             draw_gaze_pointer(self.canvas, self.live_gaze_pos, self.gaze_trail, big)
 
@@ -1480,10 +1401,8 @@ class BinocularCalibrationOverlay(tk.Toplevel):
 
 class RecentreOverlay(tk.Toplevel):
     """
-    [R1] Quick Re-centre (~8 s): 5 dots (centre + 4 edge middles). For each dot the fused gaze is collected
-    for 0.9 s after a 0.8 s settle; the median of (dot - gaze) over the dots becomes calibrator.offset.
-    Fixes the headset slip that builds up after calibration (measured 15-70 screen px within a minute) without
-    a full recalibration. Tested on the 5 saved sessions: corner error 41.8 -> 31.0 px.
+    Quick Re-centre (~8 s): collects fused gaze across 5 points (centre + 4 edge middles)
+    and stores median(target - gaze) as calibrator.offset to correct post-calibration headset slip.
     """
     POINTS = [(0.5, 0.5), (0.5, 0.12), (0.12, 0.5), (0.88, 0.5), (0.5, 0.88)]
     SETTLE_S, COLLECT_S = 0.8, 0.9

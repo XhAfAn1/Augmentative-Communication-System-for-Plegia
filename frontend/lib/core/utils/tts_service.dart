@@ -7,7 +7,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// TTS Service for SynapTalk AAC.
 /// Supports Edge-TTS (Cloud Neural), Pocket TTS (On-Device 100M ALM), and Windows SAPI fallback.
 class TtsService {
-  // Singleton pattern for consistent configuration across screens
   static final TtsService _instance = TtsService._internal();
   factory TtsService() => _instance;
   TtsService._internal();
@@ -16,10 +15,10 @@ class TtsService {
 
   bool _isSpeaking = false;
   Process? _fallbackProcess;
-  bool _loaded = false; // settings read from SharedPreferences (once; updateConfig keeps them current after that)
-  int _seq = 0; // every speak / stop gets a new number: an older speak stops waiting for its sound
+  bool _loaded = false;
+  int _seq = 0; // generation token so superseded speak() calls stop polling
 
-  String _engine = 'edge_tts'; // 'edge_tts', 'pocket_tts', 'sapi'
+  String _engine = 'edge_tts';
   String _voice = 'en-US-JennyNeural';
   String _gender = 'female';
   double _rate = 1.0;
@@ -126,7 +125,6 @@ class TtsService {
       await prefs.setDouble('tts_temperature', _temperature);
     } catch (_) {}
 
-    // Preload Pocket TTS or unload if changed
     if (engine != null && engine != oldEngine) {
       notifyEngineSelected(engine);
     }
@@ -158,13 +156,11 @@ class TtsService {
     debugPrint('[TtsService] Speaking with engine: $targetEngine, voice: $targetVoice');
 
     try {
-      // 1. If Windows Native SAPI is explicitly chosen:
       if (targetEngine == 'sapi') {
         await _speakSapi(useText, targetSpeed);
         return;
       }
 
-      // 2. Call FastAPI backend TTS endpoint (Edge-TTS or Pocket TTS)
       try {
         final res = await http
             .post(
@@ -236,7 +232,6 @@ class TtsService {
       _fallbackProcess = p;
       await p.exitCode;
     } catch (_) {
-      // Fail silently
     } finally {
       // only forget OUR process: a newer sentence may already have started its own (Stop must still reach it)
       if (identical(_fallbackProcess, p)) _fallbackProcess = null;

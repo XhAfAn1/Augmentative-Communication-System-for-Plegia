@@ -1,32 +1,12 @@
 #!/usr/bin/env python3
 """
 emg_sensor.py
-=============
-EMG muscle sensor (Arduino) as the click input: one squeeze = one Spacebar press.
+EMG muscle sensor (Arduino) click input: one squeeze = one Spacebar press.
 
-Arduino sketch (user's test sketch): analogRead(A5) -> Serial.println(value), delay(10)
-  -> one number per line, ~100 values/s, 115200 baud, 0..1023.
-
-Signal path (one background thread, see EmgSensor.feed):
-  raw value -> effort = average of the last `emg_smooth_ms` (a squeeze is a spiky burst that dips back to rest
-  between the spikes; the average turns it into ONE hump) -> click detector -> Space press.
-
-Click detector (works on the effort line; with Baseline tracking all lines move with the resting level):
-  * Threshold         effort must rise above it ...
-  * Minimum hold      ... and stay above it this long (twitches and single spikes are ignored)
-  * Release level     after a click nothing fires until effort falls below this lower level (squeeze = 1 click)
-  * Lockout           minimum time between two clicks
-  * Long squeeze      (switch) held for `emg_long_ms` = gaze mouse on/off (like F5) INSTEAD of a click. While the
-                      switch is on, a normal click fires when the squeeze ends (so a long squeeze never clicks).
-  * Baseline tracking the resting level is followed slowly (electrodes drying, skin warming up)
-  * Electrode guard   flat signal / signal at maximum / effort high for > 5 s -> no clicks, "Check electrodes"
-  * Auto-reconnect    port "auto" finds the Arduino; unplugged or busy port is tried again every 2 s
-  * Auto-calibrate    relax 3 s, then squeeze 3 times in 6 s -> threshold 40 %, release 15 % of (squeeze - rest)
-
-A click is a real Space key press (keybd_event), so it does exactly what the physical Spacebar does: the AAC app
-selects the hovered key when it is in front, the tracker's Spacebar click clicks anywhere else (both need Spacebar
-Select on). With "EMG click" off (test mode) clicks are only shown in the EMG View.
-The port is open only while EMG click is on or the EMG View is open (otherwise the Arduino IDE can use it).
+Signal path: raw serial values (~100 Hz, 0..1023) -> moving-average effort ->
+threshold/hold/release/lockout detector -> Win32 Space key press.
+Includes optional baseline tracking, long-squeeze toggle, electrode guard,
+auto-reconnect, auto-calibration, and CSV recording.
 """
 
 import os
@@ -63,7 +43,6 @@ CAL_THR, CAL_REL = 0.40, 0.15
 KNOWN_VID = {0x2341, 0x2A03, 0x1A86, 0x0403, 0x10C4}   # Arduino, Arduino.org, CH340, FTDI, CP210x
 KNOWN_NAMES = ("arduino", "ch340", "ch341", "usb-serial", "usb serial", "cp210", "ftdi")
 
-# saved in binocular_settings.json (binocular_controller.DEFAULTS has the same keys)
 DEFAULTS = {
     "emg_enabled": False, "emg_port": "auto", "emg_baud": 115200,
     "emg_threshold": 150, "emg_release": 70, "emg_rest": 40,
@@ -72,11 +51,6 @@ DEFAULTS = {
     "emg_record": False,
 }
 
-# "Save data": every value goes to recordings/<YYYYMMDD_HHMMSS>_emg/ (same folder as the eye recordings)
-#   emg.csv    t (wall clock, same clock as the calibration events.csv), raw, effort, threshold, release,
-#              state (idle/active/holding/wait/cal), event (click/long/ignored), guard
-#   meta.json  port, settings at the start, start/stop time, number of values
-# ~35 bytes per value at 100 values/s = ~3.5 KB/s = ~12 MB per hour. One folder per connection.
 REC_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "recordings")
 REC_FLUSH_S = 1.0
 
@@ -142,7 +116,6 @@ class EmgSensor:
         self._rec_flush_t = 0.0
         self.reset_signal()
 
-    # ------------------------------------------------------------------ settings
     def _get(self, k):
         return self.cfg.get(k, DEFAULTS[k])
 
@@ -160,7 +133,6 @@ class EmgSensor:
     def remove_viewer(self):
         self.viewers = max(0, self.viewers - 1)
 
-    # ------------------------------------------------------------------ signal state
     def reset_signal(self):
         with self._lock:
             self._win: deque = deque()
@@ -192,11 +164,9 @@ class EmgSensor:
             drift = max(-BASELINE_MAX_DRIFT, min(BASELINE_MAX_DRIFT, self.baseline - float(self._get("emg_rest"))))
         return float(self._get("emg_threshold")) + drift, float(self._get("emg_release")) + drift, drift
 
-    # ------------------------------------------------------------------ detector (one value)
     def feed(self, raw: float, t: float):
         fire = None
         with self._lock:
-            # sample rate (for the smoothing window) and the effort line
             self._times.append(t)
             if len(self._times) >= 20 and t > self._times[0]:
                 self.rate = (len(self._times) - 1) / (t - self._times[0])
@@ -212,7 +182,6 @@ class EmgSensor:
             self._last_t = t
             thr, rel, _ = self.lines()
 
-            # electrode guard (checked 4x per second)
             self._high_since = (self._high_since or t) if env >= rel else None
             if t - self._guard_t >= GUARD_EVERY_S:
                 self._guard_t = t
@@ -226,8 +195,7 @@ class EmgSensor:
             else:
                 fire = self._step(t, env, thr, rel)
 
-            # baseline: follow the resting level whenever no squeeze is going on (below the threshold), so a rest
-            # level that creeps up past the release line (drying electrodes) is followed and clicks re-arm
+            # Track resting baseline only while idle below threshold so drying electrodes re-arm.
             if bool(self._get("emg_baseline")) and self.state in (IDLE, WAIT) and env < thr and self._cal is None:
                 self.baseline += (env - self.baseline) * (dt / BASELINE_TAU_S)
             if fire:
@@ -239,10 +207,10 @@ class EmgSensor:
                     self.longs += 1
                     self.last_click_t = t
             row = (t, raw, env, thr, rel, "cal" if self._cal is not None else self.state, fire or "", self.guard)
-        sd = self.session_dir                       # benchmark session: always saved, into the session folder
+        sd = self.session_dir
         if sd or bool(self._get("emg_record")):
             if self._rec is not None and self._rec_target != sd:
-                self._rec_close()                       # session started / ended: switch files
+                self._rec_close()
             self._rec_write(row, sd)
         elif self._rec is not None:
             self._rec_close()
@@ -252,7 +220,7 @@ class EmgSensor:
                 hook(f"emg_{fire}", time.time() - (time.perf_counter() - t))
             except Exception:
                 pass
-        if fire in ("click", "long") and bool(self._get("emg_enabled")):       # outside the lock
+        if fire in ("click", "long") and bool(self._get("emg_enabled")):       # invoke callbacks outside lock
             try:
                 if fire == "click":
                     self.on_click()
@@ -334,7 +302,6 @@ class EmgSensor:
             return "stays high"
         return ""
 
-    # ------------------------------------------------------------------ save data (serial thread only)
     def _rec_open(self, t, session_dir=None):
         if session_dir:                                    # benchmark: <session>/emg.csv (appended on reconnect)
             d, name = session_dir, os.path.basename(os.path.normpath(session_dir))
@@ -393,7 +360,6 @@ class EmgSensor:
         print(f"[EMG] saved {self.rec_rows} values -> {self._rec_dir}", flush=True)
         self._rec_target = None
 
-    # ------------------------------------------------------------------ auto-calibrate
     def start_calibration(self):
         with self._lock:
             self._cal = {"t0": None, "relax": [], "squeeze": []}
@@ -446,7 +412,6 @@ class EmgSensor:
         print(f"[EMG] auto-calibrate: rest {rest} (high {rest_hi:.0f}), squeeze {peak:.0f} -> threshold {thr}, "
               f"release {rel}", flush=True)
 
-    # ------------------------------------------------------------------ read-outs (any thread)
     def graph(self, seconds: float):
         with self._lock:
             now = self._last_t or 0.0
@@ -482,7 +447,6 @@ class EmgSensor:
             "threshold": round(thr), "release": round(rel), "clicks": self.clicks,
         }
 
-    # ------------------------------------------------------------------ serial thread
     def start(self):
         if self._running:
             return

@@ -1,19 +1,11 @@
 #!/usr/bin/env python3
 """
 binocular_controller.py
-=======================
 Asynchronous dual camera controller with a single shared pupil-detection
 pipeline per eye.
 
-Architecture:
-  * SingleCameraStream  (x2) : background capture threads, 640x480 @ 30 FPS,
-                               every frame stamped with a sequence number.
-  * Detection worker    (x2) : runs the active pupil detector exactly once per
-                               new camera frame and publishes an EyeSample.
-  * Consumers (launcher, eye view, calibration overlay, gaze engine) only read
-    the latest EyeSample. They never run detectors themselves, so the cost of
-    detection is paid once no matter how many windows are open, and no frame
-    is ever processed twice.
+Consumers (launcher, eye view, calibration overlay, gaze engine) read the
+latest EyeSample without running detectors themselves.
 """
 
 import os
@@ -66,33 +58,28 @@ DEFAULTS = {
     "mouse_dpi": 96.0,
     "mouse_grace_ms": 240,
     "mouse_spacebar_click": True,
-    # edge reach (gaze_engine._apply_edge_reach): on = cursor stretched toward the screen edges so they are easy to
-    # reach; off = cursor exactly where the calibration says (more accurate). App: Tracking > Cursor Tuning > Edge Reach
     "mouse_edge_reach": True,
     "record_calibration": False,
-    "show_gaze_pointer": True,         # cyan live-gaze pointer in full calibration, Level 2 fine-tune, re-centre
-    "calibration_background": "dark",  # "dark" | "light" background of the three calibration screens (test)
-    "auto_recentre": False,            # learn the headset slip from button selections in the app (tracker_service)
-    "calibration_end_shift": False,    # add the shift measured at the end of the calibration (app switch, 2026-11-25)
-    "pupil_smoothing": 3,              # ArcFit centre/circle smoothing 0..10 (3 = tuned default)
-    # single-eye mode: a disabled eye's camera is closed and its sample stays "not connected", so every
-    # consumer (calibration, gaze engine, re-centre) falls back to the other eye. Never both disabled.
+    "show_gaze_pointer": True,
+    "calibration_background": "dark",
+    "auto_recentre": False,
+    "calibration_end_shift": False,
+    "pupil_smoothing": 3,
     "eye_left_enabled": True,
     "eye_right_enabled": True,
-    # EMG muscle sensor click (emg_sensor.py; EMG View / app Settings). Same keys as emg_sensor.DEFAULTS.
-    "emg_enabled": False,              # a squeeze presses Space (off = test mode in the EMG View)
-    "emg_port": "auto",                # "auto" = find the Arduino, or "COM3" etc.
+    "emg_enabled": False,
+    "emg_port": "auto",
     "emg_baud": 115200,
-    "emg_threshold": 150,              # effort must rise above this ...
-    "emg_release": 70,                 # ... and fall below this before the next click
-    "emg_rest": 40,                    # resting effort when threshold/release were set (Baseline tracking)
-    "emg_smooth_ms": 150,              # effort = average of the raw values over this time
-    "emg_hold_ms": 50,                 # minimum time above the threshold (twitches ignored)
-    "emg_lockout_ms": 300,             # minimum time between clicks
-    "emg_baseline": True,              # follow the resting level slowly
-    "emg_long_enabled": False,         # long squeeze = gaze mouse on/off (normal click then fires at the end)
+    "emg_threshold": 150,
+    "emg_release": 70,
+    "emg_rest": 40,
+    "emg_smooth_ms": 150,
+    "emg_hold_ms": 50,
+    "emg_lockout_ms": 300,
+    "emg_baseline": True,
+    "emg_long_enabled": False,
     "emg_long_ms": 1000,
-    "emg_record": False,               # save every value to recordings/<stamp>_emg/ (emg_sensor.py)
+    "emg_record": False,
 }
 
 SQUEEZE_MIN, SQUEEZE_MAX = 40, 160
@@ -121,27 +108,21 @@ def save_settings(cfg: Dict[str, Any]) -> None:
         pass
 
 
-# =============================================================================
-# Shared per-eye detection result
-# =============================================================================
 @dataclass
 class EyeSample:
     """Latest camera frame + pupil detection for one eye. Treat as read-only."""
-    seq: int = -1                    # camera frame sequence number (-1 = nothing yet)
-    ts: float = 0.0                  # capture timestamp (time.time())
+    seq: int = -1
+    ts: float = 0.0
     connected: bool = False
-    frame: Optional[np.ndarray] = None   # 640x480 BGR frame the detection ran on
+    frame: Optional[np.ndarray] = None
     pupil: Optional[Tuple[float, float]] = None
-    ellipse: Optional[Tuple] = None      # ((cx, cy), (w, h), angle)
+    ellipse: Optional[Tuple] = None
     conf: float = 0.0
     latency_ms: float = 0.0
     cam_fps: float = 0.0
     det_fps: float = 0.0
 
 
-# =============================================================================
-# Asynchronous Single Camera Stream (640x480 @ 30 FPS)
-# =============================================================================
 class SingleCameraStream:
     """Background thread for non-blocking camera capture with frame sequencing."""
 
@@ -319,9 +300,6 @@ class SingleCameraStream:
                 pass
 
 
-# =============================================================================
-# Binocular System Controller
-# =============================================================================
 class BinocularController:
     """Coordinates dual camera streams, shared pupil detection, and settings."""
 
@@ -345,7 +323,6 @@ class BinocularController:
         self._det_threads: List[threading.Thread] = []
         self.recorder = None                 # active recorder.Recorder or None
 
-    # ------------------------------------------------------------------ lifecycle
     def start(self):
         """Initializes camera streams and detection workers."""
         if self._running:
@@ -393,7 +370,6 @@ class BinocularController:
         else:
             self.stream_right = s
 
-    # ------------------------------------------------------------------ single-eye mode
     def is_eye_enabled(self, eye: str) -> bool:
         return bool(self.cfg.get(f"eye_{eye}_enabled", True))
 
@@ -429,7 +405,6 @@ class BinocularController:
         save_settings(self.cfg)
         return True
 
-    # ------------------------------------------------------------------ detection
     def _build_detectors(self, alg_name: str):
         with self._det_lock:
             self._detectors["left"] = self._new_detector(alg_name)
@@ -515,7 +490,6 @@ class BinocularController:
             if rec is not None and rec.active:
                 rec.add_frame(eye, seq, ts, frame, sample.pupil, sample.conf, sample.latency_ms)
 
-    # ------------------------------------------------------------------ recording
     def start_recording(self, tag: str, duration_s: Optional[float] = None, screen=None):
         """Starts saving raw frames of both eyes (see recorder.py). Returns the Recorder."""
         from recorder import Recorder
@@ -546,7 +520,6 @@ class BinocularController:
         with self._sample_lock:
             return self._samples["left"], self._samples["right"]
 
-    # ------------------------------------------------------------------ cameras
     def set_camera(self, eye: str, camera_id: int):
         """Asynchronously updates camera index for specified eye."""
         camera_id = int(camera_id)
@@ -572,7 +545,6 @@ class BinocularController:
             stream.set_flip(flip_h, flip_v)
         save_settings(self.cfg)
 
-    # ------------------------------------------------------------------ boundary
     def set_boundary(self, eye: str, x: int, y: int, r: int,
                      squeeze_h: Optional[int] = None, squeeze_v: Optional[int] = None,
                      enabled: Optional[bool] = None):
@@ -606,7 +578,6 @@ class BinocularController:
             "enabled": self.cfg.get(f"boundary_{eye_key}_enabled", True),
         }
 
-    # ------------------------------------------------------------------ algorithm
     def add_algorithm_listener(self, callback):
         """Registers a callback invoked with the canonical name on algorithm changes."""
         if callback not in self._alg_listeners:
@@ -636,7 +607,6 @@ class BinocularController:
     def get_pupil_algorithm(self) -> str:
         return to_canonical_name(self.cfg.get("pupil_algorithm", "ArcFit"))   # old settings fall back to ArcFit
 
-    # ------------------------------------------------------------------ mouse settings
     def get_mouse_settings(self) -> Dict[str, Any]:
         """Returns persisted mouse settings dict matching Eye Tracking Module."""
         return {
@@ -656,7 +626,6 @@ class BinocularController:
                 self.cfg[k] = v
         save_settings(self.cfg)
 
-    # ------------------------------------------------------------------ status
     def get_status(self) -> Dict[str, Any]:
         """Returns a status summary for UI polling (no frame copies)."""
         out: Dict[str, Any] = {

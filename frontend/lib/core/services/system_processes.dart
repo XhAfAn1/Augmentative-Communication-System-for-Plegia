@@ -11,7 +11,7 @@ enum ServiceState { notStarted, starting, running, external, failed, disabled }
 
 /// One background program (eye tracker or AI backend) that the app starts, watches and stops.
 class ManagedService {
-  final String name; // 'tracker' | 'backend'
+  final String name;
   final String label;
   final String healthUrl;
   final String marker; // text only OUR program's health answer contains (another program may use the port)
@@ -26,12 +26,9 @@ class ManagedService {
   bool get up => state == ServiceState.running || state == ServiceState.external;
 }
 
-/// Starts the AI backend (backend/main.py, port 8000) and the eye tracker (tracker_service.py, port 8001) with
-/// the app, restarts them if they crash, and stops them when the app closes.
-///  * A program that is already running (started by hand) is used as it is and left running at exit.
-///  * Started programs are put in a Windows job: if the app crashes, Windows ends them too.
-///  * Output goes to Combined System/logs/<name>.log.
-///  * Paths come from Combined System/system_config.json (each program has its own venv, made by setup_new_pc.bat).
+/// Starts, monitors, and stops the AI backend (port 8000) and eye tracker (port 8001).
+/// Reuses already-running external instances; child processes are bound to a Windows job object
+/// and log to `Combined System/logs/<name>.log` using paths from `system_config.json`.
 class SystemProcesses extends ChangeNotifier {
   SystemProcesses._();
   static final SystemProcesses instance = SystemProcesses._();
@@ -79,7 +76,6 @@ class SystemProcesses extends ChangeNotifier {
     await Future.wait([_stop(tracker), _stop(backend)]);
   }
 
-  // ── internals ─────────────────────────────────────────────────────
   String? _findRoot() {
     final env = Platform.environment['AAC_SYSTEM_ROOT'];
     final starts = [if (env != null) env, Directory.current.path, File(Platform.resolvedExecutable).parent.path];
@@ -106,8 +102,7 @@ class SystemProcesses extends ChangeNotifier {
     }
   }
 
-  /// The Python to start a program with (each program has its own venv). null = that file does not exist: the
-  /// program is NOT started with some other Python from PATH (that one lacks the packages: "package missing").
+  /// Resolves the service's venv Python; returns null if missing so it won't fall back to PATH Python.
   String? _python(String key, String fallback) {
     final v = (_cfg[key] as String?) ?? fallback;
     if (!v.contains('/') && !v.contains('\\')) return v; // a bare name like "python" = the one on PATH, on purpose

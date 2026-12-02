@@ -78,8 +78,8 @@ class _DwellWrapperState extends State<DwellWrapper>
     with SingleTickerProviderStateMixin {
   late AnimationController _dwellCtrl;
   bool _hovering = false;
-  final HoverTrail _trail = HoverTrail(); // where the cursor rested (Auto re-centre)
-  Offset? _lastPos; // last cursor position over this button (benchmark log)
+  final HoverTrail _trail = HoverTrail();
+  Offset? _lastPos;
 
   @override
   void initState() {

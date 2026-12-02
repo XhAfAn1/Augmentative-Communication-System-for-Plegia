@@ -26,7 +26,7 @@ void main() {
 
   Future<TestGesture> rest(WidgetTester t, Finder key, Offset fromCentre) async {
     final g = await t.createGesture(kind: PointerDeviceKind.mouse);
-    await g.addPointer(location: const Offset(1000, 500)); // outside all keys
+    await g.addPointer(location: const Offset(1000, 500));
     await g.moveTo(t.getCenter(key) + fromCentre);
     for (var i = 0; i < 5; i++) {
       await g.moveTo(t.getCenter(key) + fromCentre); // the cursor rests here (hover samples)
@@ -55,13 +55,13 @@ void main() {
     TrackerClient.instance.status = TrackerStatus({'auto_recentre': true});
     await t.pumpWidget(keys());
     final g = await rest(t, k('a'), const Offset(0, 30)); // cursor rests 30 px BELOW the key centre
-    await t.pump(const Duration(milliseconds: 1100)); // dwell completes
+    await t.pump(const Duration(milliseconds: 1100));
     expect(sent, isEmpty); // not yet: waits 1.5 s for a possible Backspace
     await t.pump(const Duration(milliseconds: 1600));
     expect(sent, hasLength(1));
     expect(sent[0][0], closeTo(0, 0.5));
     expect(sent[0][1], closeTo(-30, 0.5)); // centre - cursor: the correction moves the cursor up
-    await t.pump(const Duration(milliseconds: 300)); // let the key's 120 ms press flash finish
+    await t.pump(const Duration(milliseconds: 300));
     await g.removePointer();
   });
 
@@ -71,7 +71,7 @@ void main() {
     final g = await rest(t, k('a'), const Offset(0, 30));
     await t.pump(const Duration(milliseconds: 3000));
     expect(sent, isEmpty);
-    await t.pump(const Duration(milliseconds: 300)); // let the key's 120 ms press flash finish
+    await t.pump(const Duration(milliseconds: 300));
     await g.removePointer();
   });
 
@@ -95,12 +95,12 @@ void main() {
       await g.moveTo(t.getCenter(k('space')) + const Offset(200, -20));
       await t.pump(const Duration(milliseconds: 50));
     }
-    await t.pump(const Duration(milliseconds: 1100)); // dwell completes
-    await t.pump(const Duration(milliseconds: 1600)); // report sent
+    await t.pump(const Duration(milliseconds: 1100));
+    await t.pump(const Duration(milliseconds: 1600));
     expect(sent, hasLength(1));
     expect(sent[0][0], isNull); // Space is 600 px wide: you don't look at its horizontal centre
     expect(sent[0][1], closeTo(20, 0.5));
-    await t.pump(const Duration(milliseconds: 300)); // let the key's 120 ms press flash finish
+    await t.pump(const Duration(milliseconds: 300));
     await g.removePointer();
     await t.pumpWidget(const SizedBox());
   });

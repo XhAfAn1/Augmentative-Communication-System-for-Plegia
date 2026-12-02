@@ -1,22 +1,7 @@
 #!/usr/bin/env python3
 """
-finetune_overlay.py - Level 2 (rebuilt 2026-11-25 to the user's design). It does NOT refit the calibration map: it
-measures how the map misses at the places that matter in the AAC app and stores a correction on top of the map.
-
-  1. Centre dot: the user moves the head until the pointer sits on the dot (back to the calibration head position),
-     then confirms. The live gaze pointer follows the "Show gaze pointer" switch on ALL points (user, 2026-11-25).
-  2. 12 points at the app's real buttons (positions sent by the app when Level 2 starts): Q, P, Z, ".", Space, G,
-     Speak, Clear, first + last word box of the top prediction row, first + last visible sentence. Without app
-     positions (launcher): 12 points spread over the screen.
-  3. Confirm per point: Space (or an EMG squeeze, which presses Space). The reading = median pupil of the 0.5 s
-     before + 0.7 s after the press; needs >= 8 frames and a steady pupil (<= 3 camera px) per eye in use, else
-     "press again" (3 tries, then it is taken anyway).
-  4. After all points: a point with no reading or far from what the other points say (> RETAKE_PX) gets one more look.
-  5. Correction = BinocularCalibrator.fit_level2: shift, or shift + stretch only when it predicts the points better
-     (each point judged without itself). It replaces the previous Level 2 / Re-centre correction and the end shift.
-     Saved to binocular_calibration.json + data/calibrations/<time>_level2.json (all readings, for evaluation).
-ESC cancels: nothing is saved. The old version (9 random dots + careful map refit) is in
-research/before_level2_app_points_20261125/.
+Level 2 fine-tune overlay: measures gaze residual at AAC button targets (or a fallback grid)
+and fits an affine post-correction via BinocularCalibrator.fit_level2 without refitting the base map.
 """
 import os
 import sys
@@ -72,15 +57,15 @@ def _app_origin() -> Tuple[int, int]:
 
 
 class FineTuneOverlay(tk.Toplevel):
-    APPROACH_S = 0.8                 # the dot appears with a shrinking ring, then waits for the confirm
-    PRE_S, POST_S = 0.5, 0.7         # readings used around the confirm press
+    APPROACH_S = 0.8
+    PRE_S, POST_S = 0.5, 0.7         # collection window around confirm press
     FLASH_S = 0.35
     MIN_SAMPLES = 8
     MAX_JITTER_CAM_PX = 3.0
     MAX_TRIES = 3
-    RETAKE_PX = 80.0                 # after all points: one more look when a point is this far from the others' fit
+    RETAKE_PX = 80.0                 # LOO residual threshold for retaking a point
     MAX_SHIFT_PX = 250.0             # same limit as Quick Re-centre
-    MIN_APP_POINTS = 6               # fewer app positions than this -> the spread-out points
+    MIN_APP_POINTS = 6               # fallback to spread grid if fewer app targets
 
     def __init__(self, master, controller, on_done: Optional[Callable[[str], None]] = None,
                  targets: Optional[List[Dict[str, Any]]] = None):
@@ -119,7 +104,6 @@ class FineTuneOverlay(tk.Toplevel):
         self.pointer = GazePointer(controller, self.sw, self.sh)
         self._tick()
 
-    # ------------------------------------------------------------------ points
     def _make_points(self, targets) -> Tuple[List[Tuple[str, Tuple[int, int]]], str]:
         pts = [("Centre", (self.sw // 2, self.sh // 2))]
         ox, oy = _app_origin()
@@ -137,7 +121,6 @@ class FineTuneOverlay(tk.Toplevel):
         return pts + [(f"Point {i + 1}", (int(fx * self.sw), int(fy * self.sh))) for i, (fx, fy) in enumerate(spread)], \
             "spread"
 
-    # ------------------------------------------------------------------ input
     def _space_down(self) -> bool:
         if _user32 is not None:
             return bool(_user32.GetAsyncKeyState(0x20) & 0x8000)
@@ -161,7 +144,6 @@ class FineTuneOverlay(tk.Toplevel):
             self.hist.pop(0)
         return new, lp, (sl.conf if lp else 0.0), rp, (sr.conf if rp else 0.0)
 
-    # ------------------------------------------------------------------ loop
     def _tick(self):
         if not self._active:
             return
@@ -169,7 +151,7 @@ class FineTuneOverlay(tk.Toplevel):
         el = t - self.t0
         new, lp, lc, rp, rc = self._read_eyes(t)
         i = self.queue[0] if self.queue else None
-        if new and pointer_enabled(self.controller):       # "Show gaze pointer" switch decides (display only)
+        if new and pointer_enabled(self.controller):
             self.pointer.update(self.cal.predict(lp, rp, lc, rc)[0])
         down = self._space_down()
         pressed = down and not self._was_down
@@ -217,7 +199,6 @@ class FineTuneOverlay(tk.Toplevel):
         self.quality[i] = {**q, "tries": self.tries, "steady": steady}
         self.phase, self.t0, self.msg = "FLASH", t, ""
 
-    # ------------------------------------------------------------------ analysis
     def _gaze_lists(self):
         """-> indices, map gaze G (the map alone), current cursor C (with the current correction), targets T."""
         idx, G, C, T = [], [], [], []
@@ -236,9 +217,7 @@ class FineTuneOverlay(tk.Toplevel):
 
     @staticmethod
     def _outliers(idx, G, T, limit: float, max_n: int = 3) -> List[int]:
-        """Points that disagree with the others, worst first: the worst point (judged by a correction fitted without
-        it) is taken out while it is further than `limit`, so one wrong reading cannot make its neighbours look
-        wrong too. At most max_n points, and at least 6 stay."""
+        """Greedy LOO outlier removal (worst first, up to max_n) while keeping at least 6 points."""
         keep, out = list(range(len(idx))), []
         while len(out) < max_n and len(keep) > 6:
             fit = BinocularCalibrator.fit_level2(G[keep], T[keep])
@@ -269,8 +248,7 @@ class FineTuneOverlay(tk.Toplevel):
 
     def _finish(self):
         idx, G, C, T = self._gaze_lists()
-        # a reading that is still far off after its second look (> 2 x RETAKE_PX from what the others say) is a
-        # detector error: left out of the correction (logged and kept in the level2 json)
+        # Drop persistent detector outliers (> 2 * RETAKE_PX) after second look.
         drop = self._outliers(idx, G, T, 2 * self.RETAKE_PX) if len(idx) >= 3 else []
         if drop:
             print("[Level 2] left out (reading far from all other points): " + ", ".join(self.points[i][0] for i in drop))
@@ -318,7 +296,6 @@ class FineTuneOverlay(tk.Toplevel):
             self.on_done(msg)
         self.destroy()
 
-    # ------------------------------------------------------------------ drawing
     def _render(self, el: float):
         c = self.cv
         c.delete("all")
@@ -354,4 +331,4 @@ class FineTuneOverlay(tk.Toplevel):
         c.create_text(tx, ly, text=name, font=("Segoe UI", 9), fill=MUTED)
         if self.msg:
             c.create_text(self.sw // 2, self.sh - 60, text=self.msg, font=("Segoe UI", 12, "bold"), fill=GOLD)
-        self.pointer.draw(c, big=False)                    # only when "Show gaze pointer" is on
+        self.pointer.draw(c, big=False)

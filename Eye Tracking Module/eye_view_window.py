@@ -1,18 +1,7 @@
 #!/usr/bin/env python3
 """
-eye_view_window.py
-==================
-Side-by-side Eye View window showing both cameras with the live pupil
-detection drawn on top.
-
-  * Displays the frame and pupil ellipse from the controller's shared
-    EyeSamples (the window itself never runs a detector).
-  * Independent elliptical eyeball boundary cage per eye (X/Y, base radius,
-    horizontal/vertical squeeze) with sliders, step buttons, click & drag,
-    mouse wheel and keyboard shortcuts.
-  * Camera selection with mutual exclusion, in-memory flips, algorithm picker
-    kept in sync with the launcher.
-  * Persistent storage in binocular_settings.json (via the controller).
+Side-by-side Eye View window displaying live camera frames, pupil ellipses,
+and per-eye boundary cage and camera controls backed by controller settings.
 """
 
 import os
@@ -32,25 +21,25 @@ from data.pupil_algorithm import ALGORITHM_COLORS, ALGORITHM_DISPLAY, to_display
 from binocular_controller import SQUEEZE_MIN, SQUEEZE_MAX
 from ui_round import Card, RoundButton, Slider, Dropdown, labeled_switch
 
-# Light style of the AAC app's menus (frontend lib/core/theme/app_colors.dart + core/widgets/ui_kit.dart)
-BG_MAIN    = "#ecf2fb"   # app background
-BG_SURFACE = "#ffffff"   # cards / tabs
-BG_CARD2   = "#f7fafd"   # small cards inside a tab
-BORDER_COL = "#e1e8f2"   # card borders
-TROUGH     = "#c9d6e8"   # slider tracks
-BTN_BG     = "#e8eff8"   # flat buttons
+# Light style matching the AAC app's menus (frontend lib/core/theme/app_colors.dart + core/widgets/ui_kit.dart)
+BG_MAIN    = "#ecf2fb"
+BG_SURFACE = "#ffffff"
+BG_CARD2   = "#f7fafd"
+BORDER_COL = "#e1e8f2"
+TROUGH     = "#c9d6e8"
+BTN_BG     = "#e8eff8"
 BTN_HOVER  = "#d6e3f3"
-SELECTED_BG = "#dbe8fb"  # selected eye (tinted app blue)
-CYAN       = "#1565c0"   # main accent (app primary blue): values, selected tab
-LEFT_ACCENT  = "#00838f" # left eye  (dark cyan = the cyan cage in the left camera image)
-RIGHT_ACCENT = "#b26a00" # right eye (dark amber = the amber cage in the right camera image)
-GOLD       = "#e65100"   # warnings
+SELECTED_BG = "#dbe8fb"
+CYAN       = "#1565c0"
+LEFT_ACCENT  = "#00838f"
+RIGHT_ACCENT = "#b26a00"
+GOLD       = "#e65100"
 GREEN      = "#2e7d32"
 RED        = "#c62828"
-TEXT_MAIN  = "#1a2e52"   # app navy
+TEXT_MAIN  = "#1a2e52"
 TEXT_MUTED = "#5f6b7a"
-IMAGE_BG   = "#1a2e52"   # behind the camera images
-# camera-image header strip (BGR): app keyboard navy
+IMAGE_BG   = "#1a2e52"
+# OpenCV header strip colors (BGR)
 BGR_HDR, BGR_HDR_LINE, BGR_CARD = (82, 46, 26), (110, 59, 36), (64, 36, 20)
 
 FONT_HDR   = ("Segoe UI", 9, "bold")
@@ -67,7 +56,7 @@ BGR_CYAN = (255, 229, 0)
 BGR_GOLD = (65, 179, 227)
 
 VIEW_W, VIEW_H = 400, 300
-SCALE = VIEW_W / float(FRAME_W)   # 0.625
+SCALE = VIEW_W / float(FRAME_W)
 
 X_MIN, X_MAX = 20, FRAME_W - 20
 Y_MIN, Y_MAX = 20, FRAME_H - 20
@@ -93,7 +82,7 @@ class BinocularEyeViewWindow(tk.Toplevel):
         self.on_close_callback = on_close_callback
 
         self.title("Eye View - Binocular Cameras, Eyeball Boundary & Real-Time Pupil Tracking")
-        # resizable: the two camera images grow/shrink with the window (4:3), the controls keep their size
+        # Camera images scale 4:3 with the window while controls keep fixed height
         self.resizable(True, True)
         self.view_w, self.view_h = VIEW_W, VIEW_H
         self.configure(bg=BG_MAIN)
@@ -148,10 +137,9 @@ class BinocularEyeViewWindow(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.after(self.FRAME_MS, self._render_loop)
 
-    # ------------------------------------------------------------------ resizing
-    SIDE = 16                          # window margin
+    SIDE = 16
     H_EXTRA = 2 * SIDE + 12 + 2 * 2 * 8   # margins + gap between the camera cards + their inner padding
-    CONTROLS_H = 400                   # height of everything except the camera images; measured in _fit_window
+    CONTROLS_H = 400                   # measured in _fit_window once controls are laid out
 
     def _scale(self) -> float:
         return self.view_w / float(FRAME_W)
@@ -179,7 +167,6 @@ class BinocularEyeViewWindow(tk.Toplevel):
         self.geometry(f"{w}x{req_h}")
         self.minsize(min(w, 760), self.CONTROLS_H + 150)
 
-    # ------------------------------------------------------------------ algorithm sync
     def _on_algorithm_changed(self, alg_name: str):
         can_alg = to_canonical_name(alg_name)
         self.active_alg = can_alg
@@ -188,11 +175,9 @@ class BinocularEyeViewWindow(tk.Toplevel):
     def _on_alg_combo_select(self, event=None):
         self.controller.set_pupil_algorithm(to_canonical_name(self.alg_display_var.get()))
 
-    # ------------------------------------------------------------------ UI build (rounded, AAC app style)
     def _build_ui(self):
         P = self.SIDE
         self._cards = []
-        # the two camera images, each in a rounded card
         video = tk.Frame(self, bg=BG_MAIN)
         video.pack(fill="x", padx=P, pady=(P, 10))
         self._blank = ImageTk.PhotoImage(Image.new("RGB", (VIEW_W, VIEW_H), IMAGE_BG))
@@ -208,7 +193,6 @@ class BinocularEyeViewWindow(tk.Toplevel):
             lbl.bind("<MouseWheel>", lambda e, eye=eye: self._on_canvas_wheel(eye, e))
             setattr(self, f"{eye}_canvas", lbl)
 
-        # recording (saves 10 s of raw frames for offline replay, research/replay.py) + pupil smoothing
         bar = tk.Frame(self, bg=BG_MAIN)
         bar.pack(fill="x", padx=P, pady=(0, 12))
         self.rec_btn = RoundButton(bar, "⏺  Record 10 s", self._toggle_record, bg=BTN_BG, fg=TEXT_MAIN,
@@ -217,14 +201,12 @@ class BinocularEyeViewWindow(tk.Toplevel):
         self.rec_lbl = tk.Label(bar, text="Look around, hold still, blink while recording.",
                                 font=FONT_SM, fg=TEXT_MUTED, bg=BG_MAIN)
         self.rec_lbl.pack(side="left", padx=12)
-        # pupil smoothing (ArcFit): steadier centre and circle; 3 = default
         self.smooth_var = tk.IntVar(value=int(round(float(self.controller.cfg.get("pupil_smoothing", 3)))))
         Slider(bar, 0, 10, self.smooth_var, self._on_smoothing, length=150, active=CYAN).pack(side="right")
         self.smooth_lbl = tk.Label(bar, text="", font=FONT_UI, fg=TEXT_MAIN, bg=BG_MAIN, width=26, anchor="e")
         self.smooth_lbl.pack(side="right", padx=(0, 10))
         self._on_smoothing(self.smooth_var.get(), save=False)
 
-        # eye selector (instead of tabs) + pupil detection algorithm (one setting for both eyes)
         row = tk.Frame(self, bg=BG_MAIN)
         row.pack(fill="x", padx=P, pady=(0, 10))
         self._tab_btns = {}
@@ -238,7 +220,7 @@ class BinocularEyeViewWindow(tk.Toplevel):
         self.alg_combos.append(combo_alg)
         tk.Label(row, text="Pupil detection", font=FONT_UI, fg=TEXT_MUTED, bg=BG_MAIN).pack(side="right", padx=(0, 8))
 
-        # one settings card per eye; only the selected eye's card is shown
+        # Only the selected eye's settings card is packed
         self._panels = {}
         for eye, accent, args in (("left", LEFT_ACCENT, (self.left_cam_var, self.left_flip_h, self.left_flip_v,
                                                          self.left_b_enabled, self.left_bx, self.left_by, self.left_br,
@@ -282,7 +264,6 @@ class BinocularEyeViewWindow(tk.Toplevel):
     def _build_tab_content(self, parent, eye: str, accent: str, cam_var, flip_h_var, flip_v_var,
                            b_enabled_var, bx_var, by_var, br_var, sq_h_var, sq_v_var):
         bg = BG_SURFACE
-        # camera row: single-eye mode switch (off = this camera closed, the other eye tracks alone), camera, flips
         row1 = tk.Frame(parent, bg=bg)
         row1.pack(fill="x")
         labeled_switch(row1, "Use this eye", self.eye_on[eye], lambda: self._on_eye_toggle(eye),
@@ -302,7 +283,6 @@ class BinocularEyeViewWindow(tk.Toplevel):
 
         tk.Frame(parent, bg=BORDER_COL, height=1).pack(fill="x", pady=14)
 
-        # eyeball boundary cage: the pupil is only searched inside it
         row2 = tk.Frame(parent, bg=bg)
         row2.pack(fill="x")
         labeled_switch(row2, "Boundary cage", b_enabled_var, lambda: self._on_boundary_change(eye),
@@ -331,7 +311,6 @@ class BinocularEyeViewWindow(tk.Toplevel):
 
         self._update_labels(eye)
 
-    # ------------------------------------------------------------------ boundary handlers
     def _vars(self, eye: str):
         return (getattr(self, f"{eye}_b_enabled"), getattr(self, f"{eye}_bx"), getattr(self, f"{eye}_by"),
                 getattr(self, f"{eye}_br"), getattr(self, f"{eye}_sq_h"), getattr(self, f"{eye}_sq_v"))
@@ -400,7 +379,6 @@ class BinocularEyeViewWindow(tk.Toplevel):
         elif k == "r":
             self._reset_all(eye)
 
-    # ------------------------------------------------------------------ cameras & flips
     def _on_eye_toggle(self, eye: str):
         want = bool(self.eye_on[eye].get())
         if not self.controller.set_eye_enabled(eye, want):
@@ -418,8 +396,7 @@ class BinocularEyeViewWindow(tk.Toplevel):
         lid = int(self.controller.cfg.get("camera_left_id", 0))
         rid = int(self.controller.cfg.get("camera_right_id", 1))
         l_on, r_on = self.controller.is_eye_enabled("left"), self.controller.is_eye_enabled("right")
-        # the other eye's camera is offered as "(swap)" (same as the app's Sensors tab): picking it swaps the two
-        # cameras between the eyes; a disabled eye's camera index is simply free
+        # Offer the other active eye's camera as "(swap)"; a disabled eye's camera index is free
         def labels(other_cam: int, other_on: bool, own: int):
             return [f"Camera {c} (swap)" if (other_on and c == other_cam and c != own) else f"Camera {c}"
                     for c in AVAILABLE_CAMERAS]
@@ -443,7 +420,7 @@ class BinocularEyeViewWindow(tk.Toplevel):
         if dev_id == own:
             return self._refresh_camera_dropdowns()
         if dev_id == other_cam and self.controller.is_eye_enabled(other):
-            self.controller.set_camera(other, own)       # swap: the other eye gets this eye's camera
+            self.controller.set_camera(other, own)
             self.rec_lbl.config(text=f"Cameras swapped: left eye = camera {dev_id if eye == 'left' else own}, "
                                      f"right eye = camera {own if eye == 'left' else dev_id}.", fg=TEXT_MUTED)
         self.controller.set_camera(eye, dev_id)
@@ -452,7 +429,6 @@ class BinocularEyeViewWindow(tk.Toplevel):
     def _on_flip_toggle(self, eye: str, fh: bool, fv: bool):
         self.controller.set_flip(eye, fh, fv)
 
-    # ------------------------------------------------------------------ render loop
     def _render_loop(self):
         if not self._active:
             return
@@ -465,7 +441,6 @@ class BinocularEyeViewWindow(tk.Toplevel):
                 elif not smp.connected or smp.frame is None:
                     img = self._placeholder_card(f"{eye.upper()} EYE", cam_id)
                 else:
-                    # Redraw on every tick (sliders may have moved) but only re-read the frame when it changed
                     img = self._decorate_frame(eye, smp, cam_id)
                 if img.shape[1] != self.view_w:                # placeholder cards are drawn at the default size
                     img = cv2.resize(img, (self.view_w, self.view_h))
@@ -477,7 +452,6 @@ class BinocularEyeViewWindow(tk.Toplevel):
             return
         self.after(self.FRAME_MS, self._render_loop)
 
-    # ------------------------------------------------------------------ recording
     def _on_smoothing(self, val, save=True):
         level = int(float(val))
         self.smooth_lbl.config(text=f"Pupil smoothing: {level}" + ("  (default)" if level == 3 else ""))
@@ -592,7 +566,6 @@ class BinocularEyeViewWindow(tk.Toplevel):
         cv2.putText(card, "Select active index in tab below", (85, 175), cv2.FONT_HERSHEY_SIMPLEX, 0.44, (140, 140, 140), 1, cv2.LINE_AA)
         return card
 
-    # ------------------------------------------------------------------ lifecycle
     def _on_close(self):
         self._active = False
         self.controller.remove_algorithm_listener(self._on_algorithm_changed)

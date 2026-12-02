@@ -1,9 +1,7 @@
 import 'package:flutter/widgets.dart';
 
-/// Level 2 points (2026-11-25): the keyboard screen tags the buttons Level 2 uses, and [collect] reads their centres
-/// when Level 2 starts. The keyboard screen stays laid out under the Tracking screen (go_router push), so the
-/// positions are the real ones on this screen. Centres are sent in physical pixels inside the app window; the
-/// tracker adds the window position.
+/// Collects physical-pixel centres (relative to the app window) of tagged keyboard buttons for Level 2 fine-tune.
+/// Relies on the keyboard route remaining laid out beneath the Tracking screen via `go_router push`.
 class GazeTargets {
   GazeTargets._();
 

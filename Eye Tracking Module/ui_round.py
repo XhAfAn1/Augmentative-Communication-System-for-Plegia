@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
 """
-ui_round.py
-===========
-Small rounded widgets (plain tkinter, drawn on canvases) so the tracker's Tk windows look like the AAC app's
-Flutter menus: rounded cards, buttons, switches, sliders and drop-downs. No extra packages.
+Custom canvas-drawn rounded Tkinter widgets (Card, RoundButton, Switch, Slider, Dropdown)
+matching the AAC app's styling without external dependencies.
 
-Behaviour matches the tk widgets they replace:
-  * Switch   - like tk.Checkbutton: toggles its BooleanVar, then calls command(); redraws when the var is set in code
-  * Slider   - like tk.Scale(resolution=1): command(value) only when the user drags/clicks and the value changes;
-               redraws when the variable is set in code
-  * Dropdown - like a readonly ttk.Combobox: picking an item sets the StringVar, then calls command(value)
+Contract matches the Tk widgets they replace:
+  * Switch   - toggles its BooleanVar, then calls command(); redraws on variable write
+  * Slider   - calls command(value) only on user drag/click value change; redraws on variable write
+  * Dropdown - sets StringVar on selection, then calls command(value)
 """
 
 import tkinter as tk

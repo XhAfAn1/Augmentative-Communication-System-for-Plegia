@@ -83,8 +83,6 @@ Widget _endButton(BuildContext context) => TextButton(
       child: Text('End session', style: GoogleFonts.inter(color: Colors.black45)),
     );
 
-// ── setup ────────────────────────────────────────────────────────────────
-
 class _SetupForm extends StatefulWidget {
   const _SetupForm();
   @override
@@ -230,8 +228,6 @@ class _SetupFormState extends State<_SetupForm> {
   }
 }
 
-// ── intro / check / finished ─────────────────────────────────────────────
-
 class _Intro extends StatelessWidget {
   final BenchmarkSession b;
   const _Intro(this.b);
@@ -314,8 +310,6 @@ class _Finished extends StatelessWidget {
       ]);
 }
 
-// ── calibration ──────────────────────────────────────────────────────────
-
 class _CalibrationRun extends StatefulWidget {
   const _CalibrationRun();
   @override
@@ -369,11 +363,9 @@ class _CalibrationRunState extends State<_CalibrationRun> {
       ]);
 }
 
-// ── accuracy test (15 dots, then 5 dots) ──────────────────────────────────────────────
-
 class _DotTest extends StatefulWidget {
-  final bool five; // the 5 drift-check dots (accuracy test 2 and after the re-centre)
-  final void Function(String summary, Map<String, dynamic> result)? onDone; // null = finishes the stage
+  final bool five;
+  final void Function(String summary, Map<String, dynamic> result)? onDone;
   const _DotTest({this.five = false, this.onDone});
   @override
   State<_DotTest> createState() => _DotTestState();
@@ -384,7 +376,7 @@ class _DotTestState extends State<_DotTest> with SingleTickerProviderStateMixin 
   static const double margin = 0.07;
   final GlobalKey _area = GlobalKey();
   late final AnimationController _ring = AnimationController(vsync: this, duration: showFor);
-  late final List<Offset> _order; // fractions of the area
+  late final List<Offset> _order;
   int _i = -1;
   Timer? _timer;
   final List<double> _errors = [];
@@ -514,8 +506,6 @@ class _DotPainter extends CustomPainter {
   bool shouldRepaint(_DotPainter old) => old.t != t;
 }
 
-// ── Quick Re-centre + 5-dot re-test ──────────────────────────────────────
-
 class _RecentreRun extends StatefulWidget {
   const _RecentreRun();
   @override
@@ -524,7 +514,7 @@ class _RecentreRun extends StatefulWidget {
 
 class _RecentreRunState extends State<_RecentreRun> {
   StreamSubscription<String>? _sub;
-  String? _result; // tracker message; set = the re-centre is over and the dot re-test runs
+  String? _result;
 
   @override
   void initState() {
@@ -567,8 +557,6 @@ class _RecentreRunState extends State<_RecentreRun> {
     );
   }
 }
-
-// ── EMG check ────────────────────────────────────────────────────────────
 
 class _EmgCheck extends StatefulWidget {
   const _EmgCheck();

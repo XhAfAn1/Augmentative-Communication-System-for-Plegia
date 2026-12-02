@@ -33,7 +33,7 @@ class Recorder:
     def __init__(self, tag: str, meta: Dict[str, Any], duration_s: Optional[float] = None):
         stamp = time.strftime("%Y%m%d_%H%M%S")
         name, n = f"{stamp}_{tag}", 2
-        while os.path.exists(os.path.join(REC_ROOT, name)):     # never share a folder (discard deletes the folder)
+        while os.path.exists(os.path.join(REC_ROOT, name)):     # unique folder per recording (discard deletes the folder)
             name, n = f"{stamp}_{tag}_{n}", n + 1
         self.name = name
         self.dir = os.path.join(REC_ROOT, self.name)
@@ -53,13 +53,12 @@ class Recorder:
         self._ew = csv.writer(self._events)
         self._ew.writerow(["t", "stage", "phase", "target_x", "target_y"])
         self._ev_lock = threading.Lock()
-        self._end_lock = threading.Lock()       # discard() vs. the writer finishing
+        self._end_lock = threading.Lock()       # synchronizes discard() with writer completion
         self._discard = False
         self._done = False
         self._thread = threading.Thread(target=self._writer, daemon=True, name=f"Recorder-{tag}")
         self._thread.start()
 
-    # ------------------------------------------------------------------ called from detection threads
     def add_frame(self, eye: str, seq: int, t: float, frame: np.ndarray, pupil, conf: float, lat: float):
         if not self.active:
             return
@@ -72,7 +71,6 @@ class Recorder:
         except queue.Full:
             self.dropped += 1
 
-    # ------------------------------------------------------------------ called from the calibration overlay
     def mark(self, stage: str, phase: str, target=None):
         if not self.active:
             return
@@ -91,13 +89,12 @@ class Recorder:
         self._q.put(None)
 
     def discard(self, wait: bool = False):
-        """Stops and DELETES this recording (e.g. a cancelled calibration). The writer thread deletes the folder
-        once it has closed its files; wait=True blocks until then (used at shutdown, the thread is a daemon)."""
+        """Stops and deletes this recording once the writer closes its files."""
         with self._end_lock:
             self._discard = True
             done = self._done
         self.stop()
-        if done:                                 # writer had already finished: delete here
+        if done:
             self._delete()
         elif wait:
             self._thread.join(timeout=5.0)
@@ -109,7 +106,6 @@ class Recorder:
     def seconds_left(self) -> Optional[float]:
         return None if self.t_end is None else max(0.0, self.t_end - time.time())
 
-    # ------------------------------------------------------------------ writer thread
     def _writer(self):
         while True:
             item = self._q.get()

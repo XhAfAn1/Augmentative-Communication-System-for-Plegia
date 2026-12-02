@@ -1,4 +1,4 @@
-// Level 2 points (2026-11-25): the keyboard screen tags its buttons and GazeTargets.collect() returns their centres
+// Level 2 points: the keyboard screen tags its buttons and GazeTargets.collect() returns their centres
 // in physical pixels; checked at 100 % and 150 % scaling, and with the Tracking-like screen pushed on top.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,8 +35,8 @@ void main() {
       }
       final q = pts.firstWhere((p) => p['name'] == 'Q'), pp = pts.firstWhere((p) => p['name'] == 'P');
       final z = pts.firstWhere((p) => p['name'] == 'Z');
-      expect(q['x'] as double, lessThan(pp['x'] as double));     // Q left of P
-      expect(q['y'] as double, lessThan(z['y'] as double));      // Q row above Z row
+      expect(q['x'] as double, lessThan(pp['x'] as double));
+      expect(q['y'] as double, lessThan(z['y'] as double));
       await tester.pumpWidget(const SizedBox());
     });
   }

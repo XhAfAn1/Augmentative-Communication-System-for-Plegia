@@ -7,7 +7,7 @@ void main() {
     final s = SentenceSuggestions();
     s.acceptModel(s.nextModelRequest(), ['I need water please.', 'I need my medicine.', 'I need to rest.']);
     expect(s.visible('i need '), ['I need water please.', 'I need my medicine.', 'I need to rest.']);
-    expect(s.visible('i need w'), ['I need water please.']); // before: all 3 stayed on screen
+    expect(s.visible('i need w'), ['I need water please.']);
     expect(s.visible('i need x'), isEmpty); // nothing fits -> the app asks the model again
     expect(s.visible('i need'), hasLength(3)); // backspace: they come back
     expect(s.visible(''), isEmpty);
@@ -67,9 +67,9 @@ void main() {
     expect(done('I am hungry. Can'), 'I am hungry. ');
     expect(current('Help me? I need '), 'I need ');
     expect(current('Hello, I need'), 'Hello, I need'); // a comma does not end a sentence
-    expect(current('Hello '), 'Hello '); // no sentence ended yet: whole text (as before)
+    expect(current('Hello '), 'Hello '); // no sentence ended yet: whole text
     expect(current('I am hungry. '), ''); // new sentence not started: nothing to suggest for
-    expect(current('Hi\nCan'), 'Can'); // new line also starts a new sentence (as before)
+    expect(current('Hi\nCan'), 'Can'); // new line also starts a new sentence
     // picking "Can you help me?" after "I am hungry. Can" keeps the first sentence
     expect('${done('I am hungry. Can')}Can you help me? ', 'I am hungry. Can you help me? ');
     final s = SentenceSuggestions();

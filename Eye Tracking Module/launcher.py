@@ -1,25 +1,5 @@
 #!/usr/bin/env python3
-"""
-launcher.py
-===========
-Eye Tracking Module — Control Panel with Calibration & Raw Mouse Control.
-
-Tabs:
-  1. [👁 Sensors & Eye View]
-       * Live Hardware Status: Left & Right camera connection health & 30 FPS telemetry.
-       * Dynamic Pupil Algorithm Selection: 2-way synchronized with Eye View.
-       * Primary Action: Show Dual Eye View.
-  2. [🎯 Binocular Calibration]
-       * 9-Point Dual-Eye Precision Calibration + 4-Point Unseen Validation.
-       * 9-Panel Diagnostic Infographic generation & interactive thumbnail preview.
-       * Open full-resolution chart in system image viewer.
-  3. [🖱 Raw Mouse Control]
-       * Live Raw Gaze Mouse Control with Global Hotkeys:
-           [F5] = Toggle Mouse Control ON
-           [F6] = Emergency Stop (Disable Immediately)
-       * Mode Selection: Raw Unfiltered Movement vs. 1-Euro Filtered Smoothing.
-       * Real-Time Telemetry: Screen (X, Y), Left Pupil, Right Pupil, Dual-Sensor mode.
-"""
+"""Control panel for binocular eye tracking, 9-point calibration, and raw mouse control."""
 
 import os
 import sys
@@ -28,7 +8,6 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 from PIL import Image, ImageTk
 
-# Resolve local paths
 _THIS_DIR = os.path.dirname(os.path.abspath(__file__))
 if _THIS_DIR not in sys.path:
     sys.path.insert(0, _THIS_DIR)
@@ -47,7 +26,6 @@ from data.pupil_algorithm import (
     to_canonical_name,
 )
 
-# Styling Palette
 BG      = '#0d1117'
 SURFACE = '#161b22'
 SURF2   = '#21262d'
@@ -83,18 +61,16 @@ class EyeTrackerLauncherApp:
         self.root.configure(bg=BG)
         self.root.protocol('WM_DELETE_WINDOW', self._on_close)
 
-        # 1. Background Video Controller & Camera Streams
         self.controller = BinocularController()
         self.controller.start()
 
-        # 2. Real-Time Gaze & Mouse Engine
         self.gaze_engine = BinocularGazeEngine(self.controller)
         self.gaze_engine.start()
 
         self._eye_win = None
         self._calib_win = None
         self._chart_photo = None
-        self._chart_mtime = None     # file time of the shown chart thumbnail (_load_chart_thumbnail)
+        self._chart_mtime = None
 
         self._build_menu()
         self._build_header()
@@ -107,15 +83,11 @@ class EyeTrackerLauncherApp:
 
         self._poll()
 
-    # =========================================================================
-    # Menus
-    # =========================================================================
     def _build_menu(self):
         mbar = tk.Menu(self.root, bg=SURF2, fg=TEXT, relief='flat', bd=0,
                        activebackground=BORDER, activeforeground=CYAN)
         self.root.config(menu=mbar)
 
-        # File Menu
         file_menu = tk.Menu(mbar, tearoff=0, bg=SURF2, fg=TEXT, relief='flat',
                             activebackground=BORDER, activeforeground=TEXT, font=FONT_SM)
         file_menu.add_command(label='Show Eye View', command=self._toggle_eye_view, accelerator='Ctrl+E')
@@ -124,7 +96,6 @@ class EyeTrackerLauncherApp:
         file_menu.add_command(label='Exit', command=self._on_close, accelerator='Alt+F4')
         mbar.add_cascade(label='File', menu=file_menu)
 
-        # Algorithm Menu (Dynamic selection)
         cur_alg = self.controller.get_pupil_algorithm()
         self._alg_menu_var = tk.StringVar(value=cur_alg)
         alg_menu = tk.Menu(mbar, tearoff=0, bg=SURF2, fg=TEXT, relief='flat',
@@ -138,15 +109,11 @@ class EyeTrackerLauncherApp:
             )
         mbar.add_cascade(label='Algorithm', menu=alg_menu)
 
-        # Help Menu
         help_menu = tk.Menu(mbar, tearoff=0, bg=SURF2, fg=TEXT, relief='flat',
                             activebackground=BORDER, activeforeground=TEXT, font=FONT_SM)
         help_menu.add_command(label='About', command=self._about)
         mbar.add_cascade(label='Help', menu=help_menu)
 
-    # =========================================================================
-    # Header
-    # =========================================================================
     def _build_header(self):
         hdr = tk.Frame(self.root, bg=SURFACE)
         hdr.pack(fill='x')
@@ -164,9 +131,6 @@ class EyeTrackerLauncherApp:
 
         tk.Frame(self.root, bg=BORDER, height=1).pack(fill='x')
 
-    # =========================================================================
-    # Tab Container
-    # =========================================================================
     def _build_tabs(self):
         style = ttk.Style(self.root)
         style.theme_use('clam')
@@ -180,29 +144,22 @@ class EyeTrackerLauncherApp:
         self.notebook = ttk.Notebook(self.root, style='Dark.TNotebook')
         self.notebook.pack(fill='both', expand=True, padx=12, pady=(8, 4))
 
-        # Tab 1: Sensors & Eye View
         tab_sensors = tk.Frame(self.notebook, bg=BG)
         self.notebook.add(tab_sensors, text='👁  Sensors & Eye View')
         self._build_sensors_tab(tab_sensors)
 
-        # Tab 2: Binocular Calibration
         tab_calib = tk.Frame(self.notebook, bg=BG)
         self.notebook.add(tab_calib, text='🎯  Calibration')
         self._build_calibration_tab(tab_calib)
 
-        # Tab 3: Ergonomic Mouse Control
         tab_mouse = tk.Frame(self.notebook, bg=BG)
         self.notebook.add(tab_mouse, text='🖱  Mouse Control')
         self._build_mouse_tab(tab_mouse)
 
-    # =========================================================================
-    # Tab 1: Sensors & Eye View
-    # =========================================================================
     def _build_sensors_tab(self, parent):
         wrap = tk.Frame(parent, bg=BG, padx=10, pady=8)
         wrap.pack(fill='both', expand=True)
 
-        # Hardware Status Card
         tk.Label(wrap, text='HARDWARE SENSORS (SOLID 30 FPS)', fg=SUBTEXT, font=FONT_XS, bg=BG).pack(anchor='w', pady=(0, 3))
         card_hw = tk.Frame(wrap, bg=SURFACE, highlightbackground=BORDER, highlightthickness=1)
         card_hw.pack(fill='x', pady=(0, 8))
@@ -224,7 +181,6 @@ class EyeTrackerLauncherApp:
             lbl.pack(side='left', fill='x')
             self._dot_labels[key] = lbl
 
-        # Algorithm Selection Card
         tk.Label(wrap, text='ACTIVE PUPIL DETECTION ALGORITHM', fg=SUBTEXT, font=FONT_XS, bg=BG).pack(anchor='w', pady=(0, 3))
         card_alg = tk.Frame(wrap, bg=SURFACE, highlightbackground=BORDER, highlightthickness=1)
         card_alg.pack(fill='x', pady=(0, 10))
@@ -246,7 +202,6 @@ class EyeTrackerLauncherApp:
         self._alg_combo.pack(side='left', fill='x', expand=True)
         self._alg_combo.bind('<<ComboboxSelected>>', lambda e: self._on_combo_select(self._alg_var.get()))
 
-        # Show Dual Eye View Action
         self._action_btn = tk.Button(
             wrap,
             text='👁   Show Dual Eye View',
@@ -264,14 +219,10 @@ class EyeTrackerLauncherApp:
         )
         self._action_btn.pack(fill='x', pady=6)
 
-    # =========================================================================
-    # Tab 2: Binocular Calibration
-    # =========================================================================
     def _build_calibration_tab(self, parent):
         wrap = tk.Frame(parent, bg=BG, padx=10, pady=8)
         wrap.pack(fill='both', expand=True)
 
-        # Status Summary Card
         card_st = tk.Frame(wrap, bg=SURFACE, highlightbackground=BORDER, highlightthickness=1)
         card_st.pack(fill='x', pady=(0, 6))
         inner_st = tk.Frame(card_st, bg=SURFACE, padx=12, pady=8)
@@ -291,7 +242,6 @@ class EyeTrackerLauncherApp:
         )
         self._calib_details_lbl.pack(fill='x', pady=(2, 0))
 
-        # Action Buttons Row
         btns_row = tk.Frame(wrap, bg=BG)
         btns_row.pack(fill='x', pady=(0, 6))
 
@@ -306,14 +256,12 @@ class EyeTrackerLauncherApp:
         )
         self._start_calib_btn.pack(side='left', fill='x', expand=True, padx=(0, 4))
 
-        # Level 2: centre dot + 12 spread-out points, Space to confirm each (finetune_overlay.py; the app sends its buttons)
         tk.Button(
             btns_row, text='🔧  Level 2 Fine-tune', command=self._start_finetune,
             bg=SURF2, fg=CYAN, font=('Segoe UI', 10, 'bold'), relief='flat', bd=0, cursor='hand2',
             activebackground=BORDER, activeforeground=TEXT, padx=12, pady=8
         ).pack(side='left', padx=(0, 4))
 
-        # record raw eye frames during calibration, for offline replay (research/replay.py)
         self._rec_calib_var = tk.BooleanVar(value=bool(self.controller.cfg.get('record_calibration', False)))
         tk.Checkbutton(
             wrap, text='⏺  Record eye video during calibration (saved in recordings/)',
@@ -322,7 +270,6 @@ class EyeTrackerLauncherApp:
             selectcolor=SURF2, bd=0
         ).pack(anchor='w', pady=(0, 4))
 
-        # live gaze pointer in full calibration, Level 2 fine-tune and Quick Re-centre (one switch for all three)
         self._pointer_var = tk.BooleanVar(value=bool(self.controller.cfg.get('show_gaze_pointer', True)))
         tk.Checkbutton(
             wrap, text='◎  Show gaze pointer during calibration, fine-tune and re-centre',
@@ -332,7 +279,6 @@ class EyeTrackerLauncherApp:
             selectcolor=SURF2, bd=0
         ).pack(anchor='w', pady=(0, 4))
 
-        # background of the three calibration screens (same setting as the app's "Dark calibration background")
         self._dark_bg_var = tk.BooleanVar(value=self.controller.cfg.get('calibration_background', 'dark') != 'light')
         tk.Checkbutton(
             wrap, text='◐  Dark calibration background (off = light, like the AAC app)',
@@ -360,7 +306,6 @@ class EyeTrackerLauncherApp:
         )
         self._view_chart_btn.pack(side='right', padx=(4, 0))
 
-        # Chart Preview Card
         card_preview = tk.Frame(wrap, bg=SURFACE, highlightbackground=BORDER, highlightthickness=1)
         card_preview.pack(fill='both', expand=True)
 
@@ -399,8 +344,7 @@ class EyeTrackerLauncherApp:
         self._load_chart_thumbnail()
 
     def _load_chart_thumbnail(self):
-        """Shows the chart thumbnail; called again from _poll when the file changes (the chart is drawn in the
-        background after a calibration / fine-tune, so it lands a moment after the completion screen)."""
+        """Reload thumbnail when the chart file mtime changes (chart renders asynchronously after completion)."""
         chart_path = os.path.join(_THIS_DIR, "binocular_calibration_chart.png")
         try:
             mtime = os.path.getmtime(chart_path)
@@ -483,14 +427,10 @@ class EyeTrackerLauncherApp:
         else:
             messagebox.showinfo("No Chart", "No calibration chart found yet. Please run calibration first.")
 
-    # =========================================================================
-    # Tab 3: Mouse Control (Identical architecture to Eye Tracking Module)
-    # =========================================================================
     def _build_mouse_tab(self, parent):
         wrap = tk.Frame(parent, bg=BG, padx=10, pady=8)
         wrap.pack(fill='both', expand=True)
 
-        # 1. Master Toggle & Hotkey Card
         card_toggle = tk.Frame(wrap, bg=SURFACE, highlightbackground=BORDER, highlightthickness=1)
         card_toggle.pack(fill='x', pady=(0, 6))
         inner_toggle = tk.Frame(card_toggle, bg=SURFACE, padx=12, pady=8)
@@ -514,7 +454,6 @@ class EyeTrackerLauncherApp:
         )
         hotkey_banner.pack(pady=(4, 0))
 
-        # 2. Movement Mode Selection Card
         card_mode = tk.Frame(wrap, bg=SURFACE, highlightbackground=BORDER, highlightthickness=1)
         card_mode.pack(fill='x', pady=(0, 6))
         inner_mode = tk.Frame(card_mode, bg=SURFACE, padx=12, pady=6)
@@ -550,7 +489,6 @@ class EyeTrackerLauncherApp:
             command=self._on_mouse_mode_changed
         ).pack(side='left')
 
-        # 3. Ergonomic Tuning Card (Sliders matching Eye Tracking Module)
         card_tune = tk.Frame(wrap, bg=SURFACE, highlightbackground=BORDER, highlightthickness=1)
         card_tune.pack(fill='x', pady=(0, 6))
         inner_tune = tk.Frame(card_tune, bg=SURFACE, padx=12, pady=6)
@@ -567,7 +505,6 @@ class EyeTrackerLauncherApp:
         )
         btn_reset.pack(side='right')
 
-        # Slider 1: Smoothing Alpha
         cur_alpha = self.gaze_engine.alpha
         self._lbl_alpha_val = tk.Label(
             inner_tune,
@@ -584,7 +521,6 @@ class EyeTrackerLauncherApp:
         self._scale_alpha.set(cur_alpha)
         self._scale_alpha.pack(fill='x', pady=(0, 3))
 
-        # Slider 2: Cursor Gain
         cur_gain = self.gaze_engine.gain
         self._lbl_gain_val = tk.Label(
             inner_tune,
@@ -601,7 +537,6 @@ class EyeTrackerLauncherApp:
         self._scale_gain.set(cur_gain)
         self._scale_gain.pack(fill='x', pady=(0, 3))
 
-        # Slider 3: Monitor DPI (Effective Gain scaling)
         cur_dpi = self.gaze_engine.dpi
         eff_gain = cur_gain * (cur_dpi / 96.0)
         self._lbl_dpi_val = tk.Label(
@@ -619,7 +554,6 @@ class EyeTrackerLauncherApp:
         self._scale_dpi.set(int(cur_dpi))
         self._scale_dpi.pack(fill='x', pady=(0, 3))
 
-        # Slider 4: Blink Grace Period (ms)
         cur_grace = self.gaze_engine.grace_ms
         self._lbl_grace_val = tk.Label(
             inner_tune,
@@ -636,7 +570,6 @@ class EyeTrackerLauncherApp:
         self._scale_grace.set(int(cur_grace))
         self._scale_grace.pack(fill='x', pady=(0, 3))
 
-        # Spacebar Click Checkbox
         self._spacebar_click_var = tk.BooleanVar(value=self.gaze_engine.spacebar_click)
         self._chk_spacebar = tk.Checkbutton(
             inner_tune,
@@ -648,7 +581,6 @@ class EyeTrackerLauncherApp:
         )
         self._chk_spacebar.pack(anchor='w', pady=(2, 2))
 
-        # 4. Live Telemetry Card
         card_telem = tk.Frame(wrap, bg=SURFACE, highlightbackground=BORDER, highlightthickness=1)
         card_telem.pack(fill='both', expand=True, pady=(0, 4))
         inner_telem = tk.Frame(card_telem, bg=SURFACE, padx=12, pady=6)
@@ -761,9 +693,6 @@ class EyeTrackerLauncherApp:
             )
             self._sbar_var.set("Mouse Control Disabled  ·  Ready")
 
-    # =========================================================================
-    # Common Actions & Status Bar
-    # =========================================================================
     def _on_combo_select(self, label_val: str):
         can_alg = to_canonical_name(label_val)
         self._on_algorithm_select(can_alg)
@@ -810,14 +739,10 @@ class EyeTrackerLauncherApp:
         tk.Label(bar, textvariable=self._sbar_var, bg=SURFACE, fg=SUBTEXT, font=FONT_SM,
                  anchor='w', padx=10, pady=4).pack(fill='x')
 
-    # =========================================================================
-    # Polling Loop (10 Hz)
-    # =========================================================================
     def _poll(self):
         st = self.controller.get_status()
         self._load_chart_thumbnail()       # one stat() per poll; reloads only when a new chart landed
 
-        # Left Camera Status
         l_conn = st["left"]["connected"]
         l_fps = st["left"]["fps"]
         l_cid = st["left"]["camera_id"]
@@ -830,7 +755,6 @@ class EyeTrackerLauncherApp:
             fg=GREEN if l_conn else (RED if l_on else SUBTEXT)
         )
 
-        # Right Camera Status
         r_conn = st["right"]["connected"]
         r_fps = st["right"]["fps"]
         r_cid = st["right"]["camera_id"]
@@ -849,7 +773,6 @@ class EyeTrackerLauncherApp:
             self._alg_menu_var.set(cur_ctrl_alg)
             self._alg_var.set(to_display_name(cur_ctrl_alg))
 
-        # Update Gaze Telemetry in Mouse Tab
         telem = self.gaze_engine.get_telemetry()
         cur_mouse_on = telem.get("mouse_enabled", False)
 

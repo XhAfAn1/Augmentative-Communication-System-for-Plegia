@@ -1,36 +1,9 @@
 #!/usr/bin/env python3
 """
 tracker_service.py
-==================
-The eye tracker without the launcher window, controlled by the Flutter AAC app over a local HTTP API.
-
-It runs exactly the same code as launcher.py (BinocularController, BinocularGazeEngine, the calibration /
-fine-tune / re-centre overlays and the Eye View window); only the control panel moved to Flutter.
-launcher.py keeps working on its own (never run both at once: they would fight over the cameras).
-
-  python tracker_service.py [--port 8001] [--parent-pid PID]
-
-  * listens on 127.0.0.1 only; one instance per port (exits with code 3 if the port is taken, before any camera opens)
-  * a hidden Tk root owns all windows; every command that changes something runs on that Tk thread, in order
-    (same as clicking the launcher), status reads come straight from the thread-safe controller / engine
-  * --parent-pid: the app that started us; if it disappears (crash), the service shuts down and frees the cameras
-
-API (JSON in/out; every reply has "ok"):
-  GET  /health                    GET /status                   GET /calibration/chart (PNG)
-  POST /eyes/<left|right>/enabled {enabled}      /eyes/<eye>/camera {camera_id}   /eyes/<eye>/flip {h, v}
-  POST /algorithm {name}          /pupil_smoothing {level}
-  POST /mouse/enabled {enabled}   /mouse/toggle    /mouse/mode {mode}   /mouse/params {alpha, gain, dpi, grace_ms,
-       spacebar_click, edge_reach}            /mouse/reset     /mouse/spacebar_pause {paused}
-  POST /calibration/start  /calibration/finetune  /calibration/recentre  /calibration/record {enabled}
-       /calibration/pointer {enabled}  (show the live gaze pointer in all three calibrations)
-       /calibration/background {background: dark|light}  (background of the three calibration screens)
-       /calibration/end_shift {enabled}  (use the shift measured at the end of the calibration)
-       /calibration/auto_recentre {enabled}   /calibration/implicit {dx, dy, age_ms}  (auto re-centre, see cmd_implicit)
-       /calibration/position_guide  (read-only head position guide, position_guide_overlay.py)
-       /calibration/chart/open    /eyeview/open    /eyeview/close        /shutdown
-  POST /emg/enabled {enabled}  (EMG muscle sensor: a squeeze presses Space, emg_sensor.py)
-       /emgview/open    /emgview/close
-  POST /benchmark/start {dir, app_time}   /benchmark/stop   (benchmark session logging, session_logger.py)
+Headless eye tracker service controlled by the Flutter AAC app over a local HTTP API (127.0.0.1).
+A hidden Tk root owns all overlay/view windows; mutating commands are marshaled onto the Tk thread.
+--parent-pid watches the parent app so the service exits and releases cameras if the parent disappears.
 """
 
 import os
@@ -120,7 +93,6 @@ class TrackerService:
         self.stopping = False
         self.root.after(20, self._pump)
 
-    # ------------------------------------------------------------------ Tk-thread execution
     def call(self, fn: Callable[[], Any], timeout: float = 15.0) -> Any:
         """Runs fn on the Tk thread (where the launcher would run it) and returns its result."""
         if self.stopping:
@@ -156,7 +128,6 @@ class TrackerService:
         self.event_msg = msg
         print(f"[TrackerService] {msg}", flush=True)
 
-    # ------------------------------------------------------------------ status (any thread)
     def status(self) -> Dict[str, Any]:
         st = self.controller.get_status()
         tel = self.engine.get_telemetry()
@@ -201,7 +172,7 @@ class TrackerService:
                 "end_shift_on": bool(cfg.get("calibration_end_shift", False)),
                 "end_shift": list(cal.end_shift) if getattr(cal, "end_shift", None) else None,
                 "end_shift_info": m.get("end_shift"),
-                "can_finetune": bool(cal.is_calibrated),          # Level 2 (2026-11-25) needs only a calibration
+                "can_finetune": bool(cal.is_calibrated),          # Level 2 needs only a calibration
                 "level2": m.get("level2"),
                 "chart_version": os.path.getmtime(CHART_FILE) if os.path.exists(CHART_FILE) else None,
                 "finetune": m.get("finetune"),
@@ -214,7 +185,6 @@ class TrackerService:
             "event": {"seq": self.event_seq, "message": self.event_msg},
         }
 
-    # ------------------------------------------------------------------ helpers (Tk thread)
     def _load_calibration(self):
         from binocular_calibrator import BinocularCalibrator
         cal = BinocularCalibrator()
@@ -264,7 +234,6 @@ class TrackerService:
         self.root.after(80, lambda: _to_front(ov))
         return {"ok": True, "started": kind}
 
-    # ------------------------------------------------------------------ commands (Tk thread)
     def cmd_eye_enabled(self, eye: str, enabled: bool):
         if not self.controller.set_eye_enabled(eye, bool(enabled)):
             raise ApiError(409, "At least one eye must stay enabled.")
@@ -332,7 +301,6 @@ class TrackerService:
         self.controller.set_mouse_settings(record_calibration=bool(enabled))
         return {"ok": True}
 
-    # ------------------------------------------------------------------ auto re-centre (learned from selections)
     IMPLICIT_MAX_SAMPLE = 150   # px: a bigger difference = probably not looking at that button -> ignored
 
     def _implicit_info(self):
@@ -488,7 +456,6 @@ class TrackerService:
         self.emg_win = None
         return {"ok": True}
 
-    # ------------------------------------------------------------------ benchmark session
     def cmd_benchmark_start(self, folder: str, app_time=None):
         if not folder:
             raise ApiError(400, "dir missing")
@@ -500,7 +467,6 @@ class TrackerService:
         self.engine.session_log = None
         return self.session.stop()
 
-    # ------------------------------------------------------------------ shutdown
     def shutdown(self):
         """Tk thread: stop the mouse, close windows, release the cameras, end the main loop."""
         if self.stopping:
@@ -532,9 +498,6 @@ class TrackerService:
             self.root.quit()
 
 
-# =============================================================================
-# HTTP
-# =============================================================================
 def make_handler(svc: TrackerService):
     def post_routes(path: str, b: Dict[str, Any]):
         parts = path.strip("/").split("/")

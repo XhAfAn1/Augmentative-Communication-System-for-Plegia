@@ -34,7 +34,6 @@ void main() {
     });
   }
 
-  // the keys follow the Settings Dwell Time slider (they used a fixed built-in time before)
   for (final ms in [600, 2000]) {
     testWidgets('key dwell fires after the slider time ($ms ms)', (t) async {
       flutterDwellEnabled.value = true;

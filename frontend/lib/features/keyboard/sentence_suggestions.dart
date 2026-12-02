@@ -1,15 +1,9 @@
-/// Sentence suggestions that always fit what is typed (no network code here, so it is easy to test).
-///
-/// * The 3B model is asked at word boundaries (as before); while letters are typed, its last list is
-///   FILTERED by the letters instead of staying on screen unchanged, and the profile's phrase memory (a cheap
-///   lookup, no model) is asked at every letter. The model is asked again (after a short pause) when fewer
-///   than [minShown] sentences still fit; sentences that still fit keep their place, new ones come after.
-/// * Outdated replies are ignored: every request gets a number, only the newest request's reply is used
-///   (a slow reply for older text can no longer overwrite the current suggestions).
+/// Filters and ranks sentence suggestions against typed text, keeping phrase-memory matches
+/// first and discarding stale out-of-order replies using sequence tokens.
 class SentenceSuggestions {
-  static const int minShown = 3; // fewer fitting sentences than this -> ask the model for more
-  List<String> _model = []; // last model reply (may be for a shorter, earlier text: filtered when shown)
-  List<String> _phrases = []; // phrase memory matches (shown first)
+  static const int minShown = 3;
+  List<String> _model = [];
+  List<String> _phrases = [];
   int _modelSeq = 0;
   int _phraseSeq = 0;
 
@@ -51,9 +45,8 @@ class SentenceSuggestions {
     return out;
   }
 
-  /// Where the sentence being typed starts: after the last finished sentence (". ", "? ", "! ") or new line.
-  /// Sentence suggestions are made for that part only: "I am hungry. Can" -> suggestions for "Can", and picking
-  /// one keeps "I am hungry. " (before, suggestions had to repeat the whole text, so there were usually none).
+  /// Index where the current sentence starts (after the last `. `, `? `, `! `, or newline),
+  /// so suggestions complete only the active sentence and preserve earlier finished ones.
   static int sentenceStart(String text) {
     var start = 0;
     for (final m in RegExp(r'[.!?]\s+|\n').allMatches(text)) {

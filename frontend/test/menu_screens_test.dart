@@ -49,7 +49,6 @@ void main() {
         await t.pumpWidget(MaterialApp(home: e.value()));
         await t.pump(const Duration(milliseconds: 300));
         expect(t.takeException(), isNull, reason: 'layout error on ${e.key}');
-        // the menu frame is there and never wider than the screen
         final page = find.byType(MenuPage);
         expect(page, findsOneWidget);
         expect(t.getSize(page).width, lessThanOrEqualTo(size.width));

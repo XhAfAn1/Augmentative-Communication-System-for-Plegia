@@ -1,14 +1,7 @@
 #!/usr/bin/env python3
 """
-emg_view_window.py
-==================
-EMG View: live muscle-sensor signal and the click settings, in the same rounded style as the Eye View.
-
-  * big live value (as in the Arduino Serial Monitor) + scrolling 5 s graph: raw signal (grey), effort (blue),
-    threshold, release level (dashed), clicks (green), ignored twitches (grey), long squeezes (orange)
-  * EMG click on/off, port (Auto or a COM port), Auto-calibrate
-  * Threshold, Release level, Smoothing, Minimum hold, Lockout, Baseline tracking, Long squeeze (+ its time)
-All detection runs in emg_sensor.EmgSensor; this window only shows it and changes the saved settings.
+EMG View window: live muscle-sensor graph, threshold/click controls, and calibration UI.
+All signal processing runs in emg_sensor.EmgSensor; this window displays telemetry and updates settings.
 """
 
 import tkinter as tk
@@ -38,7 +31,7 @@ class EmgViewWindow(tk.Toplevel):
     SIDE = 16
     GRAPH_S = 5.0
     GRAPH_H = 240
-    WIN_W = 900                        # about the Eye View's width
+    WIN_W = 900
 
     def __init__(self, master, controller, sensor, on_close_callback=None):
         super().__init__(master)
@@ -62,9 +55,9 @@ class EmgViewWindow(tk.Toplevel):
         self.record_var = tk.BooleanVar(value=bool(g("emg_record")))
         port = str(g("emg_port") or "auto")
         self.port_var = tk.StringVar(value="Auto" if port.lower() == "auto" else port)
-        sensor.add_viewer()                       # the port opens while this window is open (test mode)
+        sensor.add_viewer()                       # keeps the serial port open while this window is open (test mode)
         self._build_ui()
-        self.update_idletasks()                   # same as the Eye View's _fit_window: cards measure their content
+        self.update_idletasks()                   # let cards measure their content before computing window height
         for c in self._cards:
             c._fit_height()
         self.update_idletasks()
@@ -73,10 +66,8 @@ class EmgViewWindow(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.after(self.FRAME_MS, self._loop)
 
-    # ------------------------------------------------------------------ UI
     def _build_ui(self):
         P = self.SIDE
-        # graph card: live value, status, click indicator, graph
         card = Card(self, fill=BG_SURFACE, border=BORDER_COL, radius=14, pad=14)
         card.pack(fill="x", padx=P, pady=(P, 10))
         top = tk.Frame(card.inner, bg=BG_SURFACE)
@@ -109,7 +100,6 @@ class EmgViewWindow(tk.Toplevel):
         self.hint_lbl = tk.Label(legend, text="", font=FONT_SM, fg=GOLD, bg=BG_SURFACE)
         self.hint_lbl.pack(side="right")
 
-        # bar: EMG click switch, port, auto-calibrate
         bar = tk.Frame(self, bg=BG_MAIN)
         bar.pack(fill="x", padx=P, pady=(0, 10))
         labeled_switch(bar, "EMG click", self.enabled_var, self._on_enabled, fg=TEXT_MAIN,
@@ -129,7 +119,6 @@ class EmgViewWindow(tk.Toplevel):
         self.cal_lbl = tk.Label(bar, text="", font=FONT_UI, fg=TEXT_MUTED, bg=BG_MAIN)
         self.cal_lbl.pack(side="right", padx=12)
 
-        # settings card
         sc = Card(self, fill=BG_SURFACE, border=BORDER_COL, radius=14, pad=16)
         sc.pack(fill="x", padx=P, pady=(0, P))
         self._cards = [card, sc]
@@ -170,7 +159,6 @@ class EmgViewWindow(tk.Toplevel):
         self.labels[key] = (lbl, unit)
         return f
 
-    # ------------------------------------------------------------------ settings
     def _save(self, **kw):
         self.controller.set_mouse_settings(**kw)
 
@@ -210,7 +198,6 @@ class EmgViewWindow(tk.Toplevel):
         elif self.sensor.conn == "connected":
             self.sensor.start_calibration()
 
-    # ------------------------------------------------------------------ graph
     def _draw_static(self):
         g = self.graph
         g.delete("static")
@@ -270,7 +257,6 @@ class EmgViewWindow(tk.Toplevel):
             if kind != "ignored":
                 g.create_oval(x - 4, m, x + 4, m + 8, fill=colr, outline="", tags="mark")
 
-    # ------------------------------------------------------------------ loop
     def _loop(self):
         if not self._active:
             return
@@ -294,7 +280,6 @@ class EmgViewWindow(tk.Toplevel):
                 saving = rec and s._rec is not None
                 self.rec_lbl.config(text=f"Saving  {s.rec_bytes / 1e6:.1f} MB" if saving else "",
                                     fg=RED if saving else TEXT_MUTED)
-            # click indicator: green for 300 ms after a click / long squeeze
             age = self._now - s.last_click_t
             lit = age < 0.3
             self.click_pill.set_style(text=f"Click  {s.clicks}", bg=PILL["ok"][0] if lit else BTN_BG,
@@ -303,7 +288,7 @@ class EmgViewWindow(tk.Toplevel):
             en = bool(self.controller.cfg.get("emg_enabled", False))
             if bool(self.enabled_var.get()) != en:
                 self.enabled_var.set(en)
-            if self._tick % 60 == 0:                   # ports plugged in / out
+            if self._tick % 60 == 0:                   # refresh serial port list every ~2 s
                 self.port_dd.set_values(["Auto"] + serial_ports())
         except tk.TclError:
             return
@@ -340,7 +325,6 @@ class EmgViewWindow(tk.Toplevel):
                     self.vars[k].set(int(cfg.get(k, DEFAULTS[k])))
                     self._update_label(k)
 
-    # ------------------------------------------------------------------ lifecycle
     def _on_close(self):
         if callable(self.on_close_callback):
             self.on_close_callback()

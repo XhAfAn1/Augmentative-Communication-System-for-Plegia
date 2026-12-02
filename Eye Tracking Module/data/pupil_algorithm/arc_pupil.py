@@ -34,17 +34,13 @@ W, H = 640, 480
 N_RAYS = 72
 WEAK_HOLD = 4                      # frames a weak, far-away result is ignored (blink guard)
 MAX_COAST = 1                      # frames a lost pupil is held before reporting "not found"
-# [D1] smallest believable pupil (sqrt(a*b) of the semi-axes, camera px). On this headset the real pupil
-# measured 40-75 px in every recording; eyelash / lid-crease blobs that the tracker used to lock onto were
-# 9-27 px. Anything smaller is not a pupil. Set to 0 to disable.
+# Smallest believable pupil semi-axis geometric mean (px); rejects eyelash and lid-crease blobs.
 MIN_SIZE = 28.0
-# [D2] the black lens vignette in the image corners forms a big dark blob along the frame/cage edge that beat
-# the pupil when looking up. A blob with more than this share of its outline on that edge is not a pupil.
+# Max contour fraction on frame/cage border; rejects corner lens-vignette blobs.
 MAX_EDGE_SHARE = 0.15
-# [D3] narrowest believable pupil (minor/major axis). Looking far to the side the pupil is seen at a steep
-# angle and gets narrow (was 0.40, which rejected the real pupil at the far corners).
+# Narrowest believable pupil aspect ratio (steep gaze angles near screen corners).
 MIN_ASPECT = 0.30
-DELTAS = (8, 14, 22, 32, 45, 60)   # thresholds above the darkest level tried by the segmentation
+DELTAS = (8, 14, 22, 32, 45, 60)   # segmentation threshold offsets above darkest level
 
 
 def _fit_ellipse(pts: np.ndarray):
@@ -81,12 +77,10 @@ class _Kalman:
             return z
         dt = min(max(t - self.t, 1e-3), 0.2)
         self.t = t
-        # predict
         self.x += self.v * dt
         F = np.array([[1.0, dt], [0.0, 1.0]])
         Q = self.q * np.array([[dt ** 3 / 3.0, dt ** 2 / 2.0], [dt ** 2 / 2.0, dt]])
         P = F @ self.P @ F.T + Q
-        # update
         S = P[0, 0] + R
         innov = z - self.x
         S_gate = min(S, P[0, 0] + (self.gate_r / max(w, 0.05)) ** 2)
@@ -114,8 +108,7 @@ class ArcFitDetector:
         self.k3 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
         self.k5 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
         self.k7 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
-        # output filter, tuned on a real recording (research/tune_filter.py): vs the old 1-Euro
-        # ~30 % less jitter while fixating and ~60 % less lag while moving
+        # Speed-adaptive Kalman filter tuned for low fixation jitter and low movement lag.
         self.fx = _Kalman(q=60.0, r=0.4)
         self.fy = _Kalman(q=60.0, r=0.4)
         self.shape_gain = 0.5       # EMA gain for the ellipse axes/angle (set_smoothing)
@@ -126,28 +119,25 @@ class ArcFitDetector:
         self.reset()
 
     def set_smoothing(self, level: float):
-        """Pupil smoothing 0..10 (Eye View slider). 3 = the tuned default (Kalman r 0.4 px, shape EMA 0.5).
-        Each step up multiplies the centre's measurement noise r by 1.5 (steadier centre, a bit more lag on
-        small movements) and divides the circle's size/angle EMA gain by 1.5. Saccades still jump at once:
-        the saccade test keeps using the default noise."""
+        """Pupil smoothing 0..10 (3 = default). Scales measurement noise and shape EMA while keeping saccade gate fixed."""
         f = 1.5 ** (float(level) - 3.0)
         self.fx.r = self.fy.r = 0.4 * f
         self.shape_gain = min(1.0, 0.5 / f)
 
     def reset(self):
-        self.prev: Optional[Tuple[float, float]] = None   # last measured centre (search hint)
+        self.prev: Optional[Tuple[float, float]] = None
         self.miss = 0
         self.coast = 0
         self.weak_far = 0
         self.last_constrained = False
-        self.fast_ok = False                               # last frame clean enough for the fast path
-        self.raw_e = None                                  # last fitted (unsmoothed) ellipse
+        self.fast_ok = False
+        self.raw_e = None
         self.size: Optional[float] = None                  # sqrt(a*b) of the semi-axes, px
         self.shape: Optional[np.ndarray] = None            # normalised shape (m11, m12, m22), det 1
         self.stale = 0
         self.glint_vec: Optional[np.ndarray] = None
-        self.pdark: Optional[float] = None                 # this pupil's dark level
-        self.piris: Optional[float] = None                 # its iris level
+        self.pdark: Optional[float] = None
+        self.piris: Optional[float] = None
         self.out_rect = None
         self.axes_s: Optional[np.ndarray] = None
         self.ang_s: Optional[float] = None
@@ -155,7 +145,6 @@ class ArcFitDetector:
         self.fy.reset()
         self.last_extra: Dict[str, Any] = {}
 
-    # ------------------------------------------------------------------ search region
     def _set_cage(self, cage):
         key = None if cage is None else tuple(int(v) for v in cage)
         if key == self._cage_key:
@@ -175,7 +164,6 @@ class ArcFitDetector:
         self._valid_in = cv2.erode(v, self.k7, iterations=1)
         self._valid_f = v.astype(np.float32)
 
-    # ------------------------------------------------------------------ 1. glints
     def _glints(self, gray: np.ndarray, box, centre):
         """
         Bright compact spots -> (left, right, core mask or None, ignore mask or None).
@@ -237,7 +225,6 @@ class ArcFitDetector:
             self.glint_vec = v if self.glint_vec is None else 0.9 * self.glint_vec + 0.1 * v
         return left, right, clamp, excl
 
-    # ------------------------------------------------------------------ 2. segmentation
     def _segment(self, blur: np.ndarray, box, hint, excl: Optional[np.ndarray] = None, tracking: bool = False):
         """Darkest ellipse-like blob in box -> (centre, ellipse, dark_level) or None."""
         x0, y0, x1, y1 = box
@@ -320,7 +307,6 @@ class ArcFitDetector:
                     best = (score, (ex, ey), ((ex, ey), e[1], e[2]), level)
         return None if best is None else best[1:]
 
-    # ------------------------------------------------------------------ 3. sub-pixel boundary
     def _edges(self, img32: np.ndarray, clamp: Optional[np.ndarray], cx: float, cy: float, s_est: float):
         """-> (points (n,3) x,y,ray, dark, contrast, rays that can see an edge)."""
         empty = np.zeros((0, 3), np.float32)
@@ -443,7 +429,6 @@ class ArcFitDetector:
         drop[ids[flat].ravel()] = True
         return p[~drop] if (~drop).sum() >= 8 else p
 
-    # ------------------------------------------------------------------ 4. ellipse
     @staticmethod
     def _resid(xy: np.ndarray, e) -> np.ndarray:
         (cx, cy), (w, h), ang = e
@@ -634,7 +619,6 @@ class ArcFitDetector:
                 return c, s, m_p, r_px, JtJ, True, cov
         return None
 
-    # ------------------------------------------------------------------ 5. output
     def _miss(self, t0: float, glints=None):
         self.miss += 1
         self.stale += 1
@@ -739,7 +723,6 @@ class ArcFitDetector:
                 self.last_extra = {"glints": glints_out, "cov": None, "coverage": 0.0, "held": True}
                 return self.out_rect, (time.perf_counter() - t0) * 1000.0, 0.2
 
-        # ---- accepted: update the eye profile
         self.prev = (float(c[0]), float(c[1]))
         self.raw_e = self._rect_from(c, s, m)
         self.fast_ok = sol is not None and coverage >= 0.45 and rms < 1.5
@@ -754,17 +737,16 @@ class ArcFitDetector:
                 self.size = 0.7 * self.size + 0.3 * s
                 sh = 0.7 * self.shape + 0.3 * m
                 self.shape = sh / math.sqrt(max(1e-9, sh[0] * sh[2] - sh[1] * sh[1]))
-            if contrast > 10.0:                     # this pupil's own dark and iris levels
+            if contrast > 10.0:
                 iris = dark + contrast
                 self.pdark = dark if self.pdark is None else 0.8 * self.pdark + 0.2 * dark
                 self.piris = iris if self.piris is None else 0.8 * self.piris + 0.2 * iris
             self.stale = 0
         elif self.size is None:
-            self.size = s                           # provisional, replaced by the first clean fit
+            self.size = s
         elif constrained and coverage >= 0.4 and rms < 1.0:
             self.size = 0.9 * self.size + 0.1 * s
 
-        # ---- smooth the published ellipse (steady at rest, no lag on fast movement)
         (_, _), (w, h), ang = self._rect_from(c, s, m)
         if w < h:
             w, h, ang = h, w, (ang + 90.0) % 180.0

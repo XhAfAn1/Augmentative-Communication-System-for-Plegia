@@ -3,18 +3,15 @@ import 'package:google_fonts/google_fonts.dart';
 import '../theme/app_colors.dart';
 import 'dwell_wrapper.dart';
 
-/// Shared building blocks so every screen (keyboard, settings, eye tracking, dashboard) looks the same.
+// Shared UI primitives for consistent styling across menu and keyboard screens.
+const Color _menuText = Color(0xFF1A2E52);
+const Color _menuSubtext = Color(0xFF5F6B7A);
+const Color _menuHeader = Color(0xFF5B6B82);
+const Color _menuBorder = Color(0xFFE1E8F2);
+const Color _menuDivider = Color(0xFFEEF2F7);
+const double menuMaxWidth = 960;
 
-// Menu look (Settings / Eye Tracking / Dashboard). Visual only: colours, spacing, typography.
-const Color _menuText = Color(0xFF1A2E52); // titles
-const Color _menuSubtext = Color(0xFF5F6B7A); // subtitles / hints
-const Color _menuHeader = Color(0xFF5B6B82); // section headers
-const Color _menuBorder = Color(0xFFE1E8F2); // card borders
-const Color _menuDivider = Color(0xFFEEF2F7); // lines between rows
-const double menuMaxWidth = 960; // settings content does not stretch over a wide screen
-
-/// Frame for the menu screens: content centred with a fixed maximum width, plus one consistent style for the
-/// standard controls inside (switches, sliders, dividers, list rows). Does not change any behaviour.
+/// Centered fixed-max-width container with consistent divider, switch, slider, and list-tile styling.
 class MenuPage extends StatelessWidget {
   final Widget child;
   final double maxWidth; // double.infinity = full width (dashboard grid)
@@ -136,7 +133,7 @@ class SwitchTile extends StatelessWidget {
       ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
       value: value,
-      onChanged: onChanged, // one switch colour for all rows (MenuPage theme / app primary)
+      onChanged: onChanged,
     );
   }
 }
@@ -214,9 +211,9 @@ class DwellActionButton extends StatelessWidget {
   final String? sublabel;
   final IconData icon;
   final Color color;
-  final VoidCallback? onTap; // null = disabled
+  final VoidCallback? onTap;
   final double height;
-  final String? logId; // benchmark log id (e.g. next, retry, done)
+  final String? logId;
   const DwellActionButton({
     super.key,
     required this.label,

@@ -3,10 +3,8 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'win_native.dart';
 
-/// App side of a benchmark session (result analysis/BENCHMARK_SESSION_PLAN.md): writes `events.jsonl` in the session
-/// folder, one JSON object per line. Every line has `t` (wall clock, seconds since 1970, the same clock as the
-/// tracker's gaze.csv), `type`, `stage` and `attempt`. Positions are SCREEN pixels (window position added), so they
-/// can be compared with the gaze directly. When no session runs, every call returns at once and writes nothing.
+/// Writes `events.jsonl` for a benchmark session using Unix epoch seconds and screen-pixel coordinates
+/// (matching the tracker's `gaze.csv`). No-op when no session is active.
 class BenchmarkLog {
   BenchmarkLog._();
   static final BenchmarkLog instance = BenchmarkLog._();
@@ -60,8 +58,6 @@ class BenchmarkLog {
     } catch (_) {}
   }
 
-  // ── positions ───────────────────────────────────────────────────────
-
   static double get _dpr {
     final v = WidgetsBinding.instance.platformDispatcher.views;
     return v.isEmpty ? 1.0 : v.first.devicePixelRatio;
@@ -82,8 +78,6 @@ class BenchmarkLog {
     final d = _dpr;
     return {'x': tl[0], 'y': tl[1], 'w': (ro.size.width * d).round(), 'h': (ro.size.height * d).round()};
   }
-
-  // ── buttons (called by DwellWrapper and KeyboardKey for buttons that have an id) ─────────────────────
 
   void hover(BuildContext context, String id, bool enter, Offset? cursor) {
     if (!active) return;

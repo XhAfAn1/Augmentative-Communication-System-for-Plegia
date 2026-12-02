@@ -49,9 +49,7 @@ class WinNative {
   static (int, int)? _origin;
   static int _originAt = -100000;
 
-  /// Screen position (physical px) of this app's window content, so positions inside the app can be logged in the
-  /// same screen pixels as the gaze (benchmark sessions). Same lookup as the tracker's Level 2 (window title
-  /// "AAC System"). Cached for 1 s; (0, 0) if not found.
+  /// Screen-pixel origin of the `"AAC System"` window's client area (cached 1 s; `(0, 0)` if unavailable).
   static (int, int) clientOrigin() {
     final now = DateTime.now().millisecondsSinceEpoch;
     if (_origin != null && now - _originAt < 1000) return _origin!;

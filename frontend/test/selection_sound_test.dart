@@ -4,7 +4,7 @@ import 'package:synaptalk/core/services/win_native.dart';
 
 void main() {
   test('selection click returns at once', () {
-    expect(WinNative.playClick(), isTrue, reason: 'Windows refused to play the click'); // builds the sound
+    expect(WinNative.playClick(), isTrue, reason: 'Windows refused to play the click');
     final sw = Stopwatch()..start();
     for (var i = 0; i < 20; i++) {
       WinNative.playClick();

@@ -1,21 +1,10 @@
 #!/usr/bin/env python3
 """
 session_logger.py
-=================
-Benchmark session logging on the tracker side (result analysis/BENCHMARK_SESSION_PLAN.md).
+Benchmark session logging on the tracker side.
 The AAC app creates the session folder and calls POST /benchmark/start {dir}; until /benchmark/stop this writes:
-
-  gaze.csv     one row per gaze-engine frame (~30/s): calibrated gaze before / after the local auto re-centre
-               correction, final cursor, pupils, confidences, fusion mode, mouse on/off
-  status.csv   once per second: camera fps, detection fps and latency per eye, tracker CPU % and RAM
-  input.csv    every Space press, left/right mouse button press anywhere in Windows (polled 100x/s, no hooks), and
-               every EMG click / long squeeze / ignored twitch (from the EMG sensor, exact time)
-  emg.csv      written by emg_sensor.py into the same folder while the session runs (emg_meta.json at the end)
-  tracker_meta.json   settings at the start, clock, calibrations / eye recordings made during the session
-  calibration/<name>  copies of every calibration saved during the session
-
-Time in every file = wall clock (time.time(), seconds), the same clock the app writes in events.jsonl.
-Files are flushed once per second, so a power cut loses at most ~1 s. Nothing here runs when no session is active.
+  gaze.csv, status.csv, input.csv, emg.csv (via emg_sensor.py), tracker_meta.json, and calibration/ copies.
+Time in every file uses wall clock (time.time(), seconds) matching events.jsonl; files flush once per second.
 """
 
 import os
@@ -107,7 +96,6 @@ class SessionLogger:
         self._threads = []
         self._prev_record = None
 
-    # ------------------------------------------------------------------ start / stop (HTTP / Tk thread)
     def start(self, folder: str, app_time: Optional[float] = None) -> Dict[str, Any]:
         if self.active:
             self.stop()
@@ -208,9 +196,8 @@ class SessionLogger:
             pass
         return copied, recs
 
-    # ------------------------------------------------------------------ writers (any thread)
     def gaze(self, seq_l, seq_r, gaze, corr, cursor, mouse_on, mode, lp, rp, lc, rc):
-        """Gaze engine thread, once per frame."""
+        """Log one gaze-engine frame."""
         if not self.active:
             return
         g = gaze or (None, None)

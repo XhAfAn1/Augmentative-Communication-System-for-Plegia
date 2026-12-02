@@ -9,7 +9,7 @@ class DwellWordChip extends StatelessWidget {
   final VoidCallback onTap;
   final bool isPrediction;
   final bool isTopPick;
-  final String? logId; // benchmark log id (e.g. word:0)
+  final String? logId;
   final String logKind;
 
   const DwellWordChip({

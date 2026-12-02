@@ -38,7 +38,7 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
 
   List<Map<String, String>> _predictions = [];
   List<String> _sentencePredictions = [];
-  final SentenceSuggestions _sent = SentenceSuggestions(); // keeps the shown sentences fitting the typed text
+  final SentenceSuggestions _sent = SentenceSuggestions();
   Timer? _debounceTimer;
   Timer? _sentenceDebounceTimer;
   int _prefixSeq = 0;
@@ -75,7 +75,7 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
         event.logicalKey == LogicalKeyboardKey.space &&
         flutterSpacebarEnabled.value) {
       spacebarTrigger.value++;
-      return true; // consume the event
+      return true;
     }
     return false;
   }
@@ -234,7 +234,7 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
 
   void _addSentence(String sentence) {
     setState(() {
-      _output = '$_done$sentence '; // earlier finished sentences (and lines) stay
+      _output = '$_done$sentence ';
 
       _predictions = [];
       _sentencePredictions = [];
@@ -252,7 +252,6 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
       });
       return;
     }
-    // Instant response with 10ms debounce
     _debounceTimer = Timer(const Duration(milliseconds: 10), () {
       _fetchPrefixPredictions();
     });
@@ -372,7 +371,6 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
 
     final seq = ++_nextWordSeq;
 
-    // 1. Instant N-gram request (Sub-millisecond)
     final fastReq = _reqStart('next_word_fast', currentText);
     _client.post(
       Uri.parse('http://127.0.0.1:8000/api/spacebar_fast'),
@@ -397,7 +395,6 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
       debugPrint('Failed fast: $e');
     });
 
-    // 2. Heavy LLM background refinement (smoothly blends without wiping UI)
     final llmReq = _reqStart('next_word_ai', currentText);
     _client.post(
       Uri.parse('http://127.0.0.1:8000/api/spacebar'),
@@ -514,93 +511,20 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
       backgroundColor: AppColors.appBackground,
       body: Column(
         children: [
-          // ── Top bar ────────────────────────────────────────────
-          // Container(
-          //   height: 50,
-          //   padding: const EdgeInsets.symmetric(horizontal: 16),
-          //   decoration: BoxDecoration(
-          //     color: AppColors.keyboardDark,
-          //     boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.25), blurRadius: 6)],
-          //   ),
-          //   child: Row(
-          //     children: [
-          //       // Logo
-          //       Text(
-          //         'AAC ',
-          //         style: GoogleFonts.inter(
-          //             color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800),
-          //       ),
-          //       Text(
-          //         'System',
-          //         style: GoogleFonts.inter(
-          //             color: AppColors.accentCyan, fontSize: 20, fontWeight: FontWeight.w800),
-          //       ),
-          //       const SizedBox(width: 6),
-          //       Text(
-          //         '— Assistive Communication System',
-          //         style: GoogleFonts.inter(
-          //             color: Colors.white54, fontSize: 12, fontWeight: FontWeight.w400),
-          //       ),
-          //       const Spacer(),
-          //       // Status badges
-          //       Row(
-          //         mainAxisSize: MainAxisSize.min,
-          //         children: [
-          //           Icon(Icons.remove_red_eye_outlined, color: AppColors.statusOffline, size: 15),
-          //           const SizedBox(width: 4),
-          //           Text('Eye Camera',
-          //               style: GoogleFonts.inter(color: AppColors.statusOffline, fontSize: 11, fontWeight: FontWeight.w600)),
-          //         ],
-          //       ),
-          //       const SizedBox(width: 8),
-          //       Row(
-          //         mainAxisSize: MainAxisSize.min,
-          //         children: [
-          //           Icon(Icons.psychology_outlined, color: AppColors.statusOffline, size: 15),
-          //           const SizedBox(width: 4),
-          //           Text('EEG',
-          //               style: GoogleFonts.inter(color: AppColors.statusOffline, fontSize: 11, fontWeight: FontWeight.w600)),
-          //         ],
-          //       ),
-          //       const SizedBox(width: 8),
-          //       Row(
-          //         mainAxisSize: MainAxisSize.min,
-          //         children: [
-          //           Icon(Icons.surround_sound_outlined, color: _isSpeaking ? AppColors.statusWarning : AppColors.statusOnline, size: 15),
-          //           const SizedBox(width: 4),
-          //           Text(_isSpeaking ? 'Speaking…' : 'TTS Ready',
-          //               style: GoogleFonts.inter(color: _isSpeaking ? AppColors.statusWarning : AppColors.statusOnline, fontSize: 11, fontWeight: FontWeight.w600)),
-          //         ],
-          //       ),
-          //       const SizedBox(width: 12),
-          //       // Dashboard button
-          //       TextButton.icon(
-          //         onPressed: () => context.push('/dashboard'),
-          //         icon: const Icon(Icons.dashboard_outlined, color: Colors.white70, size: 18),
-          //         label: Text('Dashboard',
-          //             style: GoogleFonts.inter(color: Colors.white70, fontSize: 12)),
-          //       ),
-          //     ],
-          //   ),
-          // ),
-          // ── Main content ───────────────────────────────────────
           Expanded(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Left: output + quick words + keyboard
                   Expanded(
                     flex: 70,
                     child: Column(
                       children: [
                         _BenchmarkBanner(textOf: () => _output),
-                        // ── OutputPanel ───────────────────────────────────────
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            // Header bar
                             Container(
                               padding: const EdgeInsets.symmetric(vertical: 10),
                               decoration: const BoxDecoration(
@@ -618,7 +542,6 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                                 ),
                               ),
                             ),
-                            // Text display area
                             Container(
                               height: 120,
                               alignment: Alignment.centerLeft,
@@ -644,7 +567,6 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                           ],
                         ),
                         const SizedBox(height: 7),
-                        // ── QuickWordsPanel ───────────────────────────────────
                         Builder(
                           builder: (context) {
                             Widget buildPredictionRow(List<Map<String, String>> words, {bool showAiIcon = false, int row1Len = 0}) {
@@ -774,17 +696,14 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                     ),
                   ),
                   const SizedBox(width: 12),
-                  // Right: sentences + functions
                   SizedBox(
                     width: 348,
                     child: Column(
                       children: [
                         Expanded(
-                          // ── SentencesPanel ────────────────────────────────────
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              // Header
                               Container(
                                 padding: const EdgeInsets.symmetric(vertical: 10),
                                 decoration: const BoxDecoration(
@@ -806,7 +725,6 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                                   ],
                                 ),
                               ),
-                              // List
                               Expanded(
                                 child: Container(
                                   decoration: BoxDecoration(
@@ -863,11 +781,9 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                           ),
                         ),
                         const SizedBox(height: 20),
-                        // ── FunctionsPanel ────────────────────────────────────
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            // Header
                             Container(
                               height: 40,
                               decoration: BoxDecoration(
@@ -898,7 +814,7 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                             ),
                             const SizedBox(height: 8),
                             KeyedSubtree(
-                              key: GazeTargets.key('Speak'), // Level 2 point
+                              key: GazeTargets.key('Speak'),
                               child: buildDwellFuncBtn(
                               label: 'Speak',
                               icon: Icons.volume_up_rounded,
@@ -909,7 +825,7 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                             ),
                             const SizedBox(height: 8),
                             KeyedSubtree(
-                              key: GazeTargets.key('Clear'), // Level 2 point
+                              key: GazeTargets.key('Clear'),
                               child: buildDwellFuncBtn(
                               label: 'Clear',
                               icon: Icons.delete_outline_rounded,

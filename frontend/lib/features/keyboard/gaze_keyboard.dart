@@ -11,11 +11,8 @@ import '../../core/services/benchmark_log.dart';
 /// Increment this to instantly fire whatever key the cursor is currently over.
 /// Driven by the Spacebar listener in keyboard_screen.dart.
 final ValueNotifier<int> spacebarTrigger = ValueNotifier<int>(0);
-// Global toggle for Flutter spacebar handling
 final ValueNotifier<bool> flutterSpacebarEnabled = ValueNotifier<bool>(true);
-// Global toggle for Dwell clicking
 final ValueNotifier<bool> flutterDwellEnabled = ValueNotifier<bool>(true);
-// Settings > Selection Sound: a short click on every selection (dwell, Spacebar or mouse)
 final ValueNotifier<bool> selectionSoundEnabled = ValueNotifier<bool>(true);
 void selectionFeedback() {
   if (selectionSoundEnabled.value) WinNative.playClick();
@@ -77,7 +74,6 @@ class GazeKeyboard extends StatelessWidget {
     );
   }
 
-  // ── Row helpers ─────────────────────────────────────────────
   Widget _gap() => const SizedBox(width: AppConstants.keySpacing);
 
   Widget _letterKey(String l) {
@@ -90,7 +86,7 @@ class GazeKeyboard extends StatelessWidget {
       onPressed: () => addChar(display),
       spacebarNotifier: spacebarNotifier ?? spacebarTrigger,
     );
-    // Level 2 points (GazeTargets): Q, P, Z, ".", G
+    // Level 2 calibration targets
     final name = l.trim();
     return Expanded(
       child: const {'Q', 'P', 'Z', '.', 'G'}.contains(name)
@@ -99,7 +95,6 @@ class GazeKeyboard extends StatelessWidget {
     );
   }
 
-  // Q W E R T Y U I O P
   Widget _row1() {
     const letters = ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'];
     return Row(
@@ -113,7 +108,6 @@ class GazeKeyboard extends StatelessWidget {
     );
   }
 
-  // A S D F G H J K L
   Widget _row2() {
     const letters = ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L'];
     return Row(
@@ -127,7 +121,6 @@ class GazeKeyboard extends StatelessWidget {
     );
   }
 
-  // Z X C V B N M , .
   Widget _row3() {
     const letters = ['Z', 'X', 'C', 'V', 'B', 'N', 'M', ', ', '. '];
     return Row(
@@ -141,7 +134,6 @@ class GazeKeyboard extends StatelessWidget {
     );
   }
 
-  //  ⌫   [   Space   ]  Delete
   Widget _row4() {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -158,7 +150,7 @@ class GazeKeyboard extends StatelessWidget {
         _gap(),
         Expanded(
           child: KeyedSubtree(
-            key: GazeTargets.key('Space'), // Level 2 point
+            key: GazeTargets.key('Space'),
             child: KeyboardKey(
               label: 'space',
               displayLabel: 'Space',
@@ -186,9 +178,6 @@ class GazeKeyboard extends StatelessWidget {
   }
 }
 
-// --- End of original file ---
-
-
 enum KeyType { letter, special, shift, space, backspace, enter, delete, globe }
 
 class KeyboardKey extends StatefulWidget {
@@ -201,7 +190,7 @@ class KeyboardKey extends StatefulWidget {
   final Color? fgColor;
   final bool dwellEnabled;
   final ValueNotifier<int>? spacebarNotifier;
-  final String? logId; // benchmark sessions: id in events.jsonl (null = not logged)
+  final String? logId;
 
   const KeyboardKey({
     super.key,
@@ -225,16 +214,16 @@ class _KeyboardKeyState extends State<KeyboardKey>
     with SingleTickerProviderStateMixin {
   late AnimationController _dwellCtrl;
   bool _hovering = false;
-  final HoverTrail _trail = HoverTrail(); // where the cursor rested (Auto re-centre)
+  final HoverTrail _trail = HoverTrail();
   bool _pressed = false;
-  Offset? _lastPos; // last cursor position over this key (benchmark log)
+  Offset? _lastPos;
 
   @override
   void initState() {
     super.initState();
     _dwellCtrl = AnimationController(
       vsync: this,
-      duration: Duration(milliseconds: dwellDurationMs.value), // the Settings Dwell Time slider
+      duration: Duration(milliseconds: dwellDurationMs.value),
     )..addStatusListener((s) {
         if (s == AnimationStatus.completed) _onDwellFired();
       });
@@ -245,7 +234,6 @@ class _KeyboardKeyState extends State<KeyboardKey>
   void _onDwellTimeChanged() => _dwellCtrl.duration = Duration(milliseconds: dwellDurationMs.value);
 
   void _onSpacebarTrigger() {
-    // Fire instantly only if the cursor is currently hovering over this key
     if (_hovering) {
       _dwellCtrl.reset();
       _learn();
@@ -382,7 +370,7 @@ class _KeyboardKeyState extends State<KeyboardKey>
               border: Border.all(
                 color: !_hovering
                     ? Colors.transparent
-                    : (_bg == AppColors.primaryBlue ? AppColors.dwellRing : AppColors.primaryBlue), // Enter is blue
+                    : (_bg == AppColors.primaryBlue ? AppColors.dwellRing : AppColors.primaryBlue),
 
                 width: 1.8,
               ),
@@ -432,13 +420,3 @@ class _KeyboardKeyState extends State<KeyboardKey>
     };
   }
 }
-
-
-
-// --- End of original file ---
-
-
-
-
-// --- End of original file ---
-

@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""
-orlosky.py
-==========
-Algorithm 1: Orlosky Pupil Detector
-Darkest-point seed + multi-threshold contour extraction.
-"""
+"""Orlosky pupil detector: darkest-point seed + multi-threshold contour extraction."""
 
 import time
 from typing import Optional, Tuple
@@ -21,9 +16,9 @@ from .OrloskyPupilDetector import (
 
 
 class OrloskyDetector:
-    """Algorithm 1: Orlosky Pupil Detector."""
+    """Multi-threshold contour-based pupil detector."""
     NAME = "Orlosky"
-    COLOR = (0, 215, 255)  # Gold BGR
+    COLOR = (0, 215, 255)
 
     def __init__(self):
         pass

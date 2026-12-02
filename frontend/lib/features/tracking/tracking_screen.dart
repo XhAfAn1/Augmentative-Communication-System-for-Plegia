@@ -8,8 +8,7 @@ import '../../core/widgets/ui_kit.dart';
 import 'emg_card.dart';
 import '../../core/services/gaze_targets.dart';
 
-/// Eye Tracking control panel: everything the Python launcher offered (Sensors, Calibration, Mouse), talking to
-/// the background eye tracker. Calibration, fine-tune, re-centre and Eye View still open the tracker's own windows.
+/// Eye Tracking control panel (Sensors, Calibration, Mouse) communicating with the background tracker service.
 class TrackingScreen extends StatefulWidget {
   final int initialTab;
   const TrackingScreen({super.key, this.initialTab = 0});
@@ -84,7 +83,6 @@ class _TrackingScreenState extends State<TrackingScreen> {
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════ offline
 class _OfflineBanner extends StatelessWidget {
   const _OfflineBanner();
 
@@ -125,7 +123,6 @@ class _OfflineBanner extends StatelessWidget {
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════ sensors
 class _SensorsTab extends StatelessWidget {
   final TrackerStatus st;
   const _SensorsTab(this.st);
@@ -270,7 +267,6 @@ class _EyeCard extends StatelessWidget {
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════ calibration
 class _CalibrationTab extends StatelessWidget {
   final TrackerStatus st;
   const _CalibrationTab(this.st);
@@ -491,7 +487,6 @@ class _CalibrationTab extends StatelessWidget {
       {'calibration': 'Full calibration', 'finetune': 'Level 2 fine-tune', 'recentre': 'Quick re-centre', 'position': 'Position guide'}[a] ?? a;
 }
 
-// ═══════════════════════════════════════════════════════════════════════════ mouse
 class _MouseTab extends StatelessWidget {
   final TrackerStatus st;
   const _MouseTab(this.st);
@@ -604,7 +599,7 @@ class _MouseTab extends StatelessWidget {
           subtitle: st.spacebarPaused
               ? 'Paused while this app is in front: the app\'s own Spacebar Select is used, so one press selects once'
               : 'Press Spacebar anywhere to left-click at the gaze cursor',
-          value: t.pendingSpacebarClick ?? st.spacebarClick, // same switch as Settings > Spacebar Select
+          value: t.pendingSpacebarClick ?? st.spacebarClick,
           onChanged: (v) => t.setSpacebarClick(v),
           icon: Icons.space_bar,
           iconColor: const Color(0xFF22c55e),

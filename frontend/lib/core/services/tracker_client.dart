@@ -4,9 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'win_native.dart';
 
-/// Connection to the eye tracker (Eye Tracking Module/tracker_service.py, 127.0.0.1:8001).
-/// Polls /status (fast while a tracking screen is open, slow otherwise) and sends commands. The tracker itself
-/// keeps running the cameras, the gaze mouse and the calibration windows; this app is only the control panel.
+/// HTTP client for the eye tracker service (`tracker_service.py`, 127.0.0.1:8001).
+/// Polls `/status` (fast while a tracking screen is open, slow otherwise) and sends commands.
 class TrackerClient extends ChangeNotifier {
   TrackerClient._();
   static final TrackerClient instance = TrackerClient._();
@@ -114,7 +113,6 @@ class TrackerClient extends ChangeNotifier {
     return false;
   }
 
-  // ── convenience ─────────────────────────────────────────────────
   Future<bool> setEyeEnabled(String eye, bool on) => command('/eyes/$eye/enabled', {'enabled': on});
   Future<bool> setCamera(String eye, int id) => command('/eyes/$eye/camera', {'camera_id': id});
   Future<bool> setAlgorithm(String id) => command('/algorithm', {'name': id});
@@ -151,21 +149,20 @@ class TrackerClient extends ChangeNotifier {
   /// EMG muscle sensor: a squeeze presses Space (same as the Spacebar, so it needs Spacebar Select on).
   Future<bool> setEmgEnabled(bool on) => command('/emg/enabled', {'enabled': on});
 
-  /// ONE Spacebar setting for the app and the tracker: Settings "Spacebar Select" and Tracking "Spacebar Click"
-  /// are the same switch. The tracker's saved `mouse_spacebar_click` is the stored value; the app mirrors it.
+  /// Single Spacebar switch shared between Settings ("Spacebar Select") and Tracking ("Spacebar Click").
   bool? get pendingSpacebarClick => _pendingSpacebarClick;
   Future<void> setSpacebarClick(bool on) async {
     _pendingSpacebarClick = on;
     notifyListeners();
-    if (!online) return; // sent when the tracker comes up
+    if (!online) return;
     if (await command('/mouse/params', {'spacebar_click': on}) && _pendingSpacebarClick == on) {
       _pendingSpacebarClick = null;
       notifyListeners();
     }
   }
 
-  /// Spacebar ownership: while this app is in front and its own Spacebar Select is on, the tracker's
-  /// Spacebar click pauses (otherwise one press would select twice). Not saved in the tracker settings.
+  /// Pauses the tracker's global Spacebar click while this app is focused with Spacebar Select on,
+  /// preventing double selections; not persisted in tracker settings.
   Future<void> setAppOwnsSpacebar(bool owns) async {
     _wantSpacePaused = owns;
     await _sendSpacePause();
@@ -221,7 +218,6 @@ class TrackerStatus {
   int get eventSeq => (_m('event')['seq'] as num?)?.toInt() ?? 0;
   String get eventMessage => _m('event')['message']?.toString() ?? '';
 
-  // mouse
   Map<String, dynamic> get _mouse => _m('mouse');
   bool get mouseEnabled => _mouse['enabled'] == true;
   String get mouseMode => _mouse['mode']?.toString() ?? 'smoother';
@@ -239,15 +235,13 @@ class TrackerStatus {
   bool get edgeReach => _mouse['edge_reach'] != false; // older tracker without the key: on (old behaviour)
   bool get failsafeTripped => _mouse['failsafe_tripped'] == true;
 
-  // calibration
   Map<String, dynamic> get _cal => _m('calibration');
   bool get calibrated => _cal['calibrated'] == true;
   String get grade => _cal['grade']?.toString() ?? 'N/A';
   String get gradeLetter => calibrated && grade.isNotEmpty ? grade[0] : '–';
   double? get meanErrorPx => (_cal['mean_error_px'] as num?)?.toDouble();
   double? get pursuitRmse => (_cal['pursuit_rmse'] as num?)?.toDouble();
-  /// End shift (2026-11-25): switch state, the stored shift [x, y] (null = none / replaced by a re-centre) and
-  /// the check-dot error without / with it from the last calibration.
+  /// End-shift state, stored `[x, y]` shift, and check-dot mean error before/with it.
   bool get endShiftOn => _cal['end_shift_on'] == true;
   List<int>? get endShift => (_cal['end_shift'] as List?)?.map((e) => (e as num).round()).toList();
   double? get endShiftBeforePx => ((_cal['end_shift_info'] as Map?)?['val_mean_before_px'] as num?)?.toDouble();

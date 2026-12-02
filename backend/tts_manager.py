@@ -6,25 +6,19 @@ import subprocess
 import threading
 from typing import Optional, List, Dict, Any, Tuple
 
-# Predefined Edge-TTS voices
 EDGE_VOICES = [
-    # Female
     {"id": "en-US-JennyNeural", "name": "Jenny (US Female - Conversational Flagship)", "gender": "female"},
     {"id": "en-US-AriaNeural", "name": "Aria (US Female - Expressive)", "gender": "female"},
     {"id": "en-GB-SoniaNeural", "name": "Sonia (UK Female - British)", "gender": "female"},
-    # Male
     {"id": "en-US-GuyNeural", "name": "Guy (US Male - Conversational Flagship)", "gender": "male"},
     {"id": "en-US-ChristopherNeural", "name": "Christopher (US Male - Professional)", "gender": "male"},
     {"id": "en-GB-RyanNeural", "name": "Ryan (UK Male - British)", "gender": "male"}
 ]
 
-# Predefined Pocket-TTS voices
 POCKET_VOICES = [
-    # Female
     {"id": "anna", "name": "Anna (Gentle Female)", "gender": "female"},
     {"id": "cosette", "name": "Cosette (Melodic Female)", "gender": "female"},
     {"id": "jane", "name": "Jane (Grounded Female)", "gender": "female"},
-    # Male
     {"id": "jean", "name": "Jean (Natural Male)", "gender": "male"},
     {"id": "paul", "name": "Paul (Warm Male)", "gender": "male"},
     {"id": "george", "name": "George (Deep Male)", "gender": "male"},
@@ -51,14 +45,11 @@ class TTSManager:
         self._current_slot = 0
         self._slot_lock = threading.Lock()
 
-        # Clean up any legacy or accumulated files on boot
         self._cleanup_cache()
 
-        # Lazy Pocket-TTS instance
         self._pocket_model = None
         self._pocket_lock = threading.Lock()
         
-        # Playback tracking via native pygame.mixer
         self._mixer_initialized = False
         self._playback_lock = threading.Lock()
         self._playback_process = None
@@ -254,16 +245,12 @@ class TTSManager:
         timestamp = int(time.time() * 1000)
         gen = self._generation          # Stop (or the app's timeout) after this point cancels the playback
 
-        # ----------------------------------------------------
-        # 1. Edge-TTS (Cloud Neural)
-        # ----------------------------------------------------
         if engine == "edge_tts":
             try:
                 import edge_tts
                 selected_voice = voice or "en-US-JennyNeural"
                 output_filename, output_path = self._get_next_slot("mp3")
 
-                # Format rate & pitch for Edge-TTS
                 rate_pct = int(round((speed - 1.0) * 100))
                 pitch_hz = int(round((pitch - 1.0) * 50))
                 rate_str = f"{rate_pct:+d}%" if rate_pct != 0 else "+0%"
@@ -292,13 +279,9 @@ class TTSManager:
                 }
             except Exception as e:
                 print(f"[TTSManager] Edge-TTS failed: {e}. Falling back to SAPI...")
-                # Graceful fallback to SAPI if internet is down
                 return await self._synthesize_sapi(cleaned_text, speed=speed,
                                                    play_now=play_now and gen == self._generation)
 
-        # ----------------------------------------------------
-        # 2. Pocket TTS (On-Device CPU)
-        # ----------------------------------------------------
         elif engine == "pocket_tts":
             try:
                 import scipy.io.wavfile
@@ -310,7 +293,6 @@ class TTSManager:
                 selected_voice = voice or "anna"
                 output_filename, output_path = self._get_next_slot("wav")
 
-                # Set generation temperature (expressiveness)
                 try:
                     model.temp = float(temperature)
                 except Exception:
@@ -359,9 +341,6 @@ class TTSManager:
                 return await self._synthesize_sapi(cleaned_text, speed=speed,
                                                    play_now=play_now and gen == self._generation)
 
-        # ----------------------------------------------------
-        # 3. Windows Native SAPI Fallback
-        # ----------------------------------------------------
         else:
             return await self._synthesize_sapi(cleaned_text, speed=speed, play_now=play_now)
 
@@ -395,5 +374,4 @@ class TTSManager:
         }
 
 
-# Global singleton instance
 tts_manager = TTSManager()

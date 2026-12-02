@@ -24,11 +24,8 @@ class HoverTrail {
   }
 }
 
-/// Auto re-centre while using: when a button is selected by dwell or Spacebar, the user was looking at it, so
-/// (button centre - where the cursor rested) is a measurement of the gaze error there. It is sent to the tracker
-/// 1.5 s later (with its age, so the tracker can look up where the gaze rested), unless Backspace / Delete is
-/// selected in between (then that selection was a mistake). The tracker fits a shift + scale correction to the
-/// last 5 selections (gaze_engine.add_implicit_sample).
+/// Reports `(button centre - rested cursor)` to the tracker 1.5 s after a dwell/Spacebar selection,
+/// cancelled if Backspace/Delete is pressed in between.
 class GazeOffsetLearner {
   GazeOffsetLearner._();
   static final GazeOffsetLearner instance = GazeOffsetLearner._();
@@ -38,18 +35,17 @@ class GazeOffsetLearner {
 
   final List<Timer> _pending = [];
 
-  /// Where reports go (the tracker); tests replace it.
+  /// Overridden in tests.
   void Function(double? dx, double? dy, int ageMs) send = TrackerClient.instance.reportSelectionOffset;
 
-  /// (centre - cursor) in SCREEN pixels; an axis is null when the button is too long along it
-  /// (e.g. Space or a sentence: the eyes do not rest on its centre in that direction).
+  /// `(centre - cursor)` in screen pixels; an axis is null when the button is wider/taller than [maxAxisSize].
   static ({double? dx, double? dy}) delta(Offset centre, Offset cursor, Size size, double devicePixelRatio) {
     final d = (centre - cursor) * devicePixelRatio;
     return (dx: size.width <= maxAxisSize ? d.dx : null, dy: size.height <= maxAxisSize ? d.dy : null);
   }
 
   void selected(BuildContext context, HoverTrail trail) {
-    if (TrackerClient.instance.status?.autoRecentre != true) return; // switched off: send nothing
+    if (TrackerClient.instance.status?.autoRecentre != true) return;
     final box = context.findRenderObject();
     if (box is! RenderBox || !box.attached || !box.hasSize) return;
     final cursor = trail.mean();

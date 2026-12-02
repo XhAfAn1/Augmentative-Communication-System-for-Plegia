@@ -47,7 +47,6 @@ class _SynapTalkAppState extends State<SynapTalkApp> {
     super.initState();
     _loadPrefs();
     BenchmarkSession.instance.router = _router;
-    // background programs: AI backend + eye tracker (stopped again in onExitRequested)
     unawaited(SystemProcesses.instance.startAll());
     TrackerClient.instance.start();
     _msgSub = TrackerClient.instance.messages.listen(_showMessage);
@@ -69,9 +68,7 @@ class _SynapTalkAppState extends State<SynapTalkApp> {
 
   SharedPreferences? _prefs;
 
-  /// Opens the saved settings. A power cut during a save can leave the file unreadable (seen 2026-11-21: all
-  /// zero bytes); then nothing could load or save again. Such a file is put aside as
-  /// shared_preferences.json.corrupt and the app continues with default settings, which save normally again.
+  /// Opens saved settings, moving a corrupt/zero-byte file aside as `.corrupt` so defaults can save again.
   Future<SharedPreferences> _openPrefs() async {
     try {
       return await SharedPreferences.getInstance();
@@ -117,17 +114,14 @@ class _SynapTalkAppState extends State<SynapTalkApp> {
     TrackerClient.instance.setAppOwnsSpacebar(_inFront && flutterSpacebarEnabled.value);
   }
 
-  /// The app's Spacebar Select follows the tracker's saved Spacebar Click (one setting, two switches),
-  /// or the change still being sent to the tracker.
+  /// Keeps Spacebar Select synced with the tracker's Spacebar Click setting (or pending update).
   void _syncSpacebar() {
     final c = TrackerClient.instance;
     final want = c.pendingSpacebarClick ?? c.status?.spacebarClick;
     if (want != null && flutterSpacebarEnabled.value != want) flutterSpacebarEnabled.value = want;
   }
 
-  /// HIDDEN SWITCH (code only): false = the bottom pop-up messages (SnackBars) are not shown (2026-11-23, user).
-  /// They are the app's only pop-ups: tracker events (calibration done, re-centre, ...) and tracker errors.
-  /// Messages still go to the debug log; set true to show them again.
+  /// Set true to show tracker status/error SnackBars (messages are always logged).
   static const bool _showPopups = false;
 
   void _showMessage(String msg) {

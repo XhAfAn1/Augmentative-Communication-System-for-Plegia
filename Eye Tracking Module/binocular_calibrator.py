@@ -1,22 +1,9 @@
 #!/usr/bin/env python3
 """
-binocular_calibrator.py
-=======================
 Dual-Sensor Binocular Calibration & Gaze Estimation Engine.
 
-Core Capabilities:
-  1. Per-eye bivariate degree-2 polynomial mapping (pupil px -> screen px) on
-     normalised pupil coordinates (zero-mean, unit-variance per eye) so the
-     normal equations are well conditioned and ridge regularisation is fair.
-  2. Weighted ridge least squares: static fixation anchors weigh 8x more than
-     smooth-pursuit frames.
-  3. Static points with no usable detection for an eye are simply skipped for
-     that eye (never replaced by a placeholder).
-  4. Confidence-weighted binocular fusion with single-eye fallback.
-  5. Honest metrics: every number comes from measured data; anything that was
-     not measured is reported as None instead of a made-up default.
-  6. Persistence: binocular_calibration.json (model + metrics) and
-     pursuit_telemetry.json (every pursuit frame).
+Per-eye bivariate polynomial (or TPS) mapping on normalised pupil coordinates,
+confidence/accuracy-weighted binocular fusion, honest measured metrics, and JSON persistence.
 """
 
 import os
@@ -34,25 +21,12 @@ if _THIS_DIR not in sys.path:
 Point = Tuple[float, float]
 
 
-# =============================================================================
-# [S1] Learned grid shape: soft nudge of the 9 static points (map v1)
-# =============================================================================
-# The 9 calibration dots form a 3x3 grid on screen; in camera space their pupil positions form the same grid,
-# shifted, scaled, tilted (affine) and gently curved (the eye is a ball seen at an angle). The curve repeats
-# from session to session: predicted from the other sessions each point lands within 3-4 camera px, while a
-# detection error is 8-25 px. So every point has an expected position = robust affine grid fit + learned
-# curve, and is pulled toward it: not at all within NUDGE_FREE_PX, up to NUDGE_MAX of the way at NUDGE_FULL_PX.
-# The curve is stored per eye in data/grid_shape.json (divided by the grid scale) and learned with a running
-# average after every full calibration. Nothing is deleted or replaced.
+# Learned 3x3 grid shape for soft-nudging static anchors toward expected affine + curved pupil geometry
 GRID_SHAPE_FILE = os.path.join(_THIS_DIR, "data", "grid_shape.json")
 GRID_UNIT = np.array([[x, y] for y in (-1.0, 0.0, 1.0) for x in (-1.0, 0.0, 1.0)])   # grid order TL..BR
 NUDGE_FREE_PX, NUDGE_FULL_PX, NUDGE_MAX = 4.0, 12.0, 0.85
 SHAPE_LEARN_RATE = 0.2
-# HIDDEN SWITCH (2026-11-24, user): False = learned grid shape OFF - no nudge, looks of a dot are weighted against a
-# plain affine grid (as before any shape was learned), nothing learned/saved (grid_shape.json stays untouched).
-# Why: the shape learned until 2026-11-19 no longer matched (middle column ~0.1-0.14 grid units sideways), every
-# calibration since 23 Nov pulled dots 2/5/8 10-31 camera px wrong and the lock (> 8 px = not learned) kept it stale.
-# True = old behaviour (re-check grid_shape.json first: still the stale 19 Nov shape).
+# Disabled: stale learned curve degraded middle-column accuracy; uses plain affine grid check instead.
 GRID_SHAPE_ENABLED = False
 
 
@@ -102,7 +76,7 @@ def grid_fit(points: List[Optional[Point]], shape: Optional[np.ndarray], robust:
 
 
 def nudge_grid(points: List[Optional[Point]], shape: Optional[np.ndarray]):
-    """[S1] -> (nudged points, deviation per point in camera px). Points within NUDGE_FREE_PX are untouched."""
+    """Returns (nudged points, deviation per point in camera px); points within NUDGE_FREE_PX are untouched."""
     if not GRID_SHAPE_ENABLED:
         return list(points), [None] * len(points)
     g = grid_fit(points, shape)
@@ -120,10 +94,10 @@ def nudge_grid(points: List[Optional[Point]], shape: Optional[np.ndarray]):
 
 
 def grid_shape_of(points: List[Optional[Point]], shape: Optional[np.ndarray]) -> Optional[np.ndarray]:
-    """This session's curve (residual of the robust affine grid, divided by the grid scale); None if incomplete."""
+    """Residual curve of the plain affine grid divided by grid scale; None if incomplete."""
     if any(p is None for p in points) or len(points) != 9:
         return None
-    g = grid_fit(points, None, robust=False)                     # the curve = residual of a plain affine grid
+    g = grid_fit(points, None, robust=False)
     if g is None:
         return None
     E, d, scale = g
@@ -181,7 +155,6 @@ class ThinPlateSpline2D:
         self.knots = np.asarray(src, dtype=np.float64)
         dst = np.asarray(dst, dtype=np.float64)
 
-        # Pairwise distance matrix
         diff = self.knots[:, None, :] - self.knots[None, :, :]
         r = np.hypot(diff[:, :, 0], diff[:, :, 1])
         K_mat = _tps_kernel(r)
@@ -257,8 +230,6 @@ class BinocularCalibrator:
         ((0.06, 0.06), (0.94, 0.94)),  # Diag 1 (Top-Left -> Bot-Right)
         ((0.94, 0.06), (0.06, 0.94)),  # Diag 2 (Top-Right -> Bot-Left)
     ]
-    # HIDDEN SWITCH (2026-11-24, user, manual check): True = 2 extra vertical paths (x 30 % down, x 70 % up, +15 s).
-    # Offline on 5 recorded calibrations they did not change the final result (71.7 vs 72.0 px). False = 8 paths.
     VERTICAL_PATHS = True
     if VERTICAL_PATHS:
         TRACKING_PATHS_NORMALIZED = TRACKING_PATHS_NORMALIZED + [
@@ -273,51 +244,28 @@ class BinocularCalibrator:
 
     STATIC_WEIGHT = 8.0        # weight of a static fixation sample vs. one pursuit frame
     PURSUIT_MIN_CONF = 0.18    # pursuit frames below this confidence are not used for training
-    # path drift is measured against a 9-term biquadratic of the 9 dots (the 6-term quadratic cannot bend the rows
-    # differently and was ~38 px wrong at its own dots), then re-measured this many times against the cubic itself
+    # Re-measure per-path drift against the cubic fit after initial biquadratic alignment
     ALIGN_ITERS = 2
     FUSION_MIN_CONF = 0.05     # eyes below this confidence do not contribute to the fused gaze
     RIDGE_REG = 1e-4
-    # [C1] mapping model. "cubic_aligned": robust cubic polynomial on the static anchors + pursuit frames whose
-    # per-path drift is removed first (the headset slips a few camera px between calibration stages, so pursuit
-    # disagreed with the anchors by 50-100 screen px). Tested on 5 saved sessions (research/calib_models2.py):
-    # held-out static point error 80 -> 52 px, worst-case noise amplification (p95) 23 -> 13.5 screen px per
-    # camera px vs the old "tps" (thin plate spline with every frame as a knot). Set to "tps" to revert.
+    # "cubic_aligned": robust cubic fit on static anchors + drift-aligned pursuit; "tps": thin plate spline
     MODEL = "cubic_aligned"
     POLY_DEG = 3
-    LAG_RANGE = (0.0, 0.40)    # [C2] pursuit reaction lag searched per eye (was fixed 0.15 s; measured 0.06-0.34 s)
-    # HIDDEN SWITCH (2026-11-24, user): pursuit frames further than this (screen px) from the 9-dot (statics-only)
-    # map, after removing the path's own drift offset and the lag, are left out of the fit. They are detector jumps
-    # (pupil lost mid-path, e.g. x 304 -> 570 camera px at conf 0.2-0.35) that bent the cubic map sideways by
-    # 80-100 px. Tested on 20 sessions x 2 eyes: held-out dot error 72.5 -> 65.0 px, 1.6 % frames dropped
-    # (250: 66.1 / 0.5 %; 100: 62.9 but 12.5 % dropped; 50: 69.7). None = off (old behaviour).
+    LAG_RANGE = (0.0, 0.40)    # pursuit reaction lag search bounds (s) per eye
+    # Reject pursuit frames further than this (screen px) from statics-only prediction after drift/lag alignment
     PURSUIT_GATE_PX: Optional[float] = 150.0
-    # [2026-11-25, user] END SHIFT as an APP SWITCH (setting `calibration_end_shift`, default off): every full
-    # calibration MEASURES the shift shared by the 4 final check dots (head/headset moved during the calibration) and
-    # stores it as `end_shift`; the switch only decides whether predict() adds it, so the same calibration can be
-    # compared with it on and off. Kept only if <= END_SHIFT_MAX_PX and it helps the dots it was not measured on.
-    # The grade stays the plain error (honest). Quick Re-centre / fine-tune measure the whole correction again and
-    # clear it. END_SHIFT_ON is set from the setting by the controller and by the app switch (all instances).
+    # Whether predict() applies the measured validation end_shift (set by controller/app switch)
     END_SHIFT_ON = False
     END_SHIFT_MAX_PX = 250.0
-    # [E1] repeat check: the same dot looked at twice (9-point stage and the live revisit ~20 s later) must give the
-    # same pupil position apart from a shift shared by all dots (headset slip). Good sessions: <= 5.3 camera px;
-    # a wrong detection: 9-25 px. A dot whose two looks differ by more than this is shown a third time.
+    # Max camera-px discrepancy between initial and revisit static looks (after shared slip) before recheck
     REPEAT_FLAG_CAM_PX = 8.0
-    # [E2] path check: a static point predicted by the model trained on everything else (incl. ~1,800 pursuit frames)
-    # is flagged when its error exceeds max(ANCHOR_FLAG_MIN_PX, ANCHOR_FLAG_RATIO * median of all points).
-    # On 5 saved sessions this flagged only the two clear outliers (210 and 145 px).
+    # Flag static anchor when LOO error exceeds max(ANCHOR_FLAG_MIN_PX, ANCHOR_FLAG_RATIO * median)
     ANCHOR_FLAG_MIN_PX = 120.0
     ANCHOR_FLAG_RATIO = 2.5
-    # [S2] soft influence: anchor weight 1 while its held-out error is < 0.4 x flag limit, then falling: 0.58 at the
-    # flag limit, 0.23 at twice it (soft_weights). Nothing is removed.
-    # [S3] map chain: a fine-tune refits the map but stays near the current one (the reference). PRIOR_STRENGTH sets
-    # how stiff the reference is (0 = ignore it). SLIP_LEARN_RATE: share of a newly measured slip applied per session.
-    # Tested with research/finetune_sim.py: 0.2 protected the old dots best (held out 48 -> 64 px vs 66-77 for
-    # 0-0.05). Applying the full measured slip was best within a session (later dots 63 -> 30 px; 70 % -> 34 px).
+    # Prior regularization strength toward reference model during fine-tuning, and slip learning rate
     PRIOR_STRENGTH = 0.2
     SLIP_LEARN_RATE = 1.0
-    # [C4] eye fusion weight = confidence / (held-out error of that eye)^2 instead of confidence only
+    # Weight binocular fusion by confidence / (eye holdout error)^2
     ACCURACY_WEIGHTED_FUSION = True
 
     def __init__(self, screen_w: int = 1920, screen_h: int = 1080):
@@ -332,10 +280,9 @@ class BinocularCalibrator:
             for (p1, p2) in self.TRACKING_PATHS_NORMALIZED
         ]
 
-        # Model coefficients: shape (6, 2); col 0 -> screen_x, col 1 -> screen_y
+        # Polynomial coefficients per eye; col 0 -> screen_x, col 1 -> screen_y
         self.w_left: Optional[np.ndarray] = None
         self.w_right: Optional[np.ndarray] = None
-        # Thin Plate Spline models (Regularized non-linear coordinate mapping)
         self.tps_left: Optional[ThinPlateSpline2D] = None
         self.tps_right: Optional[ThinPlateSpline2D] = None
         # Per-eye pupil normalisation (mean_x, mean_y, std_x, std_y)
@@ -345,17 +292,14 @@ class BinocularCalibrator:
         self.is_calibrated = False
         self.eye_err: Dict[str, Optional[float]] = {"left": None, "right": None}
         self.lag: Dict[str, Optional[float]] = {"left": None, "right": None}
-        # [R1] headset-slip correction (screen px) from Quick Re-centre, added to every fused prediction
-        self.offset: Tuple[float, float] = (0.0, 0.0)
-        self.end_shift: Optional[Tuple[float, float]] = None   # measured at the end of a calibration (app switch)
-        # Level 2 correction (2026-11-25): 3x2 matrix applied to the map's fused gaze, [1, x, y] @ A (a pure shift or
-        # shift + stretch); None = none. Set by finetune_overlay, replaced by the next Level 2, gone after a calibration.
+        self.offset: Tuple[float, float] = (0.0, 0.0)         # headset-slip shift from Quick Re-centre (screen px)
+        self.end_shift: Optional[Tuple[float, float]] = None
+        # Level 2 post-correction: 3x2 affine matrix [1, x, y] @ A applied to fused map gaze
         self.affine: Optional[np.ndarray] = None
         self.anchors: Optional[Dict[str, Any]] = None          # static training points (saved for fine-tuning)
         self.metrics: Dict[str, Any] = {}
         self.pursuit_records: List[Dict[str, Any]] = []
 
-    # ------------------------------------------------------------------ features
     @staticmethod
     def _feat_norm(u: float, v: float, deg: int = 2) -> np.ndarray:
         """Bivariate polynomial basis on normalised coordinates: 6 terms (degree 2) or 10 terms (degree 3)."""
@@ -366,7 +310,7 @@ class BinocularCalibrator:
 
     @staticmethod
     def _feat_mat(pts, deg: int = 2) -> np.ndarray:
-        """_feat_norm for many points at once (same terms, same order), vectorised: fits were 70 % feature building."""
+        """Vectorised bivariate polynomial design matrix (matches _feat_norm term order)."""
         P = np.asarray(pts, dtype=np.float64).reshape(-1, 2)
         u, v = P[:, 0], P[:, 1]
         if deg == "bq":     # biquadratic, 9 terms: exact on the 3x3 dot grid (path-alignment reference only)
@@ -444,7 +388,6 @@ class BinocularCalibrator:
             W, *_ = np.linalg.lstsq(Xw, Yw, rcond=None)
             return W
 
-    # ------------------------------------------------------------------ fitting
     def _collect_training(self, samples: List[Optional[Point]], targets: List[Tuple[int, int]],
                           pursuit_records: Optional[List[Dict[str, Any]]], eye: str):
         """Builds (src, dst, weights) for one eye from static anchors + pursuit frames."""
@@ -474,15 +417,12 @@ class BinocularCalibrator:
                 pid = rec.get("path_idx")
                 tx, ty = float(tgt[0]), float(tgt[1])
 
-                # Standard Reference / Geometric Ground Truth Constraint:
-                # On horizontal paths (paths 0-5), the dot sweeps horizontally at constant elevation.
-                # Strictly lock the target Y coordinate to the standard path elevation so vertical
-                # pupil/eyelash flutter during horizontal tracking cannot contaminate the polynomial.
+                # Lock axis coordinate on pure horizontal/vertical paths so vertical/horizontal flutter cannot warp fit.
                 if pid is not None and 0 <= pid < len(self.pursuit_px):
                     p_start, p_end = self.pursuit_px[pid]
-                    if abs(p_start[1] - p_end[1]) < 2.0:  # Horizontal path
+                    if abs(p_start[1] - p_end[1]) < 2.0:
                         ty = float(p_start[1])
-                    elif abs(p_start[0] - p_end[0]) < 2.0:  # Vertical path
+                    elif abs(p_start[0] - p_end[0]) < 2.0:
                         tx = float(p_start[0])
 
                 src.append((float(p[0]), float(p[1])))
@@ -553,9 +493,9 @@ class BinocularCalibrator:
         base = self.fit_ridge_poly(s_n, s_dst, deg=2)
         if base is None:
             return None
-        full = not use_prior                                      # full calibration (a fine-tune keeps the old way)
+        full = not use_prior
         ref_deg = 2
-        if full and len(s_src) >= 9:                              # all 9 dots: biquadratic alignment reference
+        if full and len(s_src) >= 9:                              # 9 dots: biquadratic alignment reference
             bq = self.fit_ridge_poly(s_n, s_dst, deg="bq")
             if bq is not None:
                 base, ref_deg = bq, "bq"
@@ -594,7 +534,7 @@ class BinocularCalibrator:
             if k.sum() < 20:
                 continue
             off = np.median(pred[k] - tg[k], axis=0)
-            if self.PURSUIT_GATE_PX is not None:            # drop detector jumps (hidden switch above)
+            if self.PURSUIT_GATE_PX is not None:            # drop detector jumps
                 k = k & (np.hypot(*(pred - tg - off).T) <= self.PURSUIT_GATE_PX)
                 if k.sum() < 20:
                     continue
@@ -649,8 +589,8 @@ class BinocularCalibrator:
         out = []
         for v in loo:
             if v is None or lim is None or v <= 0.4 * lim:
-                out.append(1.0)                                    # normal agreement: full weight
-            else:                                                  # 0.58 at the flag limit, 0.23 at twice it
+                out.append(1.0)
+            else:                                                  # smooth decay: ~0.58 at lim, ~0.23 at 2*lim
                 out.append((1.0 + 0.4 ** 2) / (1.0 + (v / lim) ** 2))
         return out
 
@@ -725,17 +665,12 @@ class BinocularCalibrator:
             dst_arr = np.array(dst, dtype=np.float64)
             wts_arr = np.array(wts, dtype=np.float64)
 
-            # Fit Thin Plate Spline (Primary local deformation map)
             tps_model = ThinPlateSpline2D(reg=0.03)
             tps_model.fit(src_norm, dst_arr, wts_arr)
 
-            # Fit Ridge Polynomial as robust baseline
             W = self.fit_ridge_poly(src_norm, dst_arr, wts_arr)
 
-            # Robust Outlier Rejection for Static Anchors:
-            # If a static anchor has an extreme residual (> 450 px and > 3.0x the median residual
-            # of the other anchors, e.g. eyelid droop or eyelash catch), prune that corrupted
-            # anchor for this eye and re-fit with clean data to prevent model warping.
+            # Prune extreme static anchor outliers (> 450 px and > 3x median residual) and refit.
             if n_static >= 6:
                 anchor_res = []
                 for s, (tx, ty) in zip(cur_samples, targets):
@@ -789,13 +724,12 @@ class BinocularCalibrator:
                         "right": [None if p is None else [float(p[0]), float(p[1])] for p in cleaned_right],
                         "targets": [[float(t[0]), float(t[1])] for t in targets],
                         "weights": {e: list(v) for e, v in (self.anchor_w or {}).items()}}
-        self.prior = {}                                   # the reference is only used while fitting
+        self.prior = {}
         self.metrics = self._evaluate_metrics(cleaned_left, cleaned_right, targets,
                                               val_records, self.pursuit_records, static_quality,
                                               static_val_records=static_val_records)
         return True
 
-    # ------------------------------------------------------------------ prediction
     def _predict_eye(self, pupil: Optional[Point], W: Optional[np.ndarray],
                      norm: Tuple[float, float, float, float],
                      tps: Optional[ThinPlateSpline2D] = None) -> Optional[Point]:
@@ -841,11 +775,9 @@ class BinocularCalibrator:
             ql = qr = 1.0
 
         if cl > thr and cr > thr:
-            # Measure eye disparity
             disparity = math.hypot(pred_l[0] - pred_r[0], pred_l[1] - pred_r[1])
             if disparity > 260.0:
-                # One eye is experiencing occlusion, lash droop, or outlier slip:
-                # Dynamic soft attenuation of the eye with lower confidence
+                # Attenuate the lower-confidence eye when large disparity indicates occlusion or lash catch
                 if cl * ql > cr * qr:
                     wl = (cl * ql) ** 2
                     wr = (cr * qr) ** 2 * 0.15
@@ -883,7 +815,6 @@ class BinocularCalibrator:
                    "cl": cl, "cr": cr}
         return (cgx, cgy), mode, details
 
-    # ------------------------------------------------------------------ metrics
     def _region_of(self, y: float) -> str:
         fy = y / float(self.screen_h)
         if fy < 0.35:
@@ -899,7 +830,6 @@ class BinocularCalibrator:
         sw, sh = self.screen_w, self.screen_h
         regional: Dict[str, List[float]] = {"up": [], "center": [], "down": []}
 
-        # ---- Training residuals per eye (static anchors through their own model)
         train = {}
         for eye, samples, W, norm, tps in (("left", left_samples, self.w_left, self.norm_left, self.tps_left),
                                            ("right", right_samples, self.w_right, self.norm_right, self.tps_right)):
@@ -922,7 +852,6 @@ class BinocularCalibrator:
                 "rms": round(float(np.sqrt(np.mean(np.square(ex) + np.square(ey)))), 1) if ex else None,
             }
 
-        # ---- 9-Point Static Validation Evaluation
         sv_landings = []
         sv_errors = []
         for r in (static_val_records or []):
@@ -947,7 +876,6 @@ class BinocularCalibrator:
         sv_p95 = float(np.percentile(sv_errors, 95)) if sv_errors else None
         sv_max = float(np.max(sv_errors)) if sv_errors else None
 
-        # ---- Validation (unseen points)
         val_errors_fused, val_errors_left, val_errors_right = [], [], []
         val_landings = []
         jit_f, jit_l, jit_r = [], [], []
@@ -990,7 +918,6 @@ class BinocularCalibrator:
             p95_err = sv_p95
             has_val = True
 
-        # ---- Smooth pursuit (live, unfiltered fused prediction vs. target)
         p_errs, c_errs = [], []
         dropouts = blinks = 0
         path_diags: Dict[int, Dict[str, Any]] = {}
@@ -1035,16 +962,13 @@ class BinocularCalibrator:
         pursuit_c_mean = float(np.mean(c_errs)) if c_errs else None
         pursuit_c_rms = float(np.sqrt(np.mean(np.square(c_errs)))) if c_errs else None
 
-        # ---- Regional accuracy (validation + compensated pursuit)
         regional_out = {k: {"mean_error_px": round(float(np.mean(v)), 1) if v else None, "samples": len(v)}
                         for k, v in regional.items()}
 
-        # ---- AAC key hit rates (only meaningful with validation)
         hits = {}
         for key_px in (40, 60, 80, 100):
             hits[f"hit_{key_px}"] = round(_rayleigh_hit_rate(key_px / 2.0, mean_err), 1) if has_val else None
 
-        # ---- Calibration grade
         grade, grade_color = _grade_of(mean_err)
 
         r1 = lambda v: None if v is None else round(float(v), 1)
@@ -1089,7 +1013,6 @@ class BinocularCalibrator:
             "calibrated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         }
 
-    # ------------------------------------------------------------------ end shift (app switch)
     def correction(self) -> Tuple[float, float]:
         """Screen shift added to every prediction: Re-centre / fine-tune `offset` + the end shift when switched on."""
         ox, oy = getattr(self, "offset", (0.0, 0.0))
@@ -1131,14 +1054,10 @@ class BinocularCalibrator:
         self.metrics["end_shift"] = info
         return info
 
-    # ------------------------------------------------------------------ Level 2 correction
     @staticmethod
     def fit_level2(G, T, max_stretch: float = 0.25) -> Optional[Dict[str, Any]]:
-        """Level 2 (2026-11-25): G = the map's gaze at the points, T = the points (screen px). Shift = median miss;
-        shift + stretch (affine) is used only if it predicts the points better, each point judged by a correction
-        fitted WITHOUT it, and its stretch stays within +-max_stretch. Tested on the 6 saved Level 2 runs: shift
-        37.5 px, shift + stretch 27.0, this rule 24.9 (current map refit 31.8). -> dict with A (3x2), kind, numbers,
-        loo (per point, chosen kind)."""
+        """Fit a 3x2 affine post-correction from map gaze G to targets T (screen px).
+        Uses shift + stretch when LOO error beats shift-only and singular values stay within 1 +/- max_stretch."""
         G, T = np.asarray(G, float).reshape(-1, 2), np.asarray(T, float).reshape(-1, 2)
         n = len(G)
         if n < 3:
@@ -1173,7 +1092,6 @@ class BinocularCalibrator:
         out["after_px"] = float(out["loo"].mean())
         return out
 
-    # ------------------------------------------------------------------ persistence
     def save(self, filepath: str = "binocular_calibration.json"):
         """Persists models + metrics; pursuit frames go to pursuit_telemetry.json next to it."""
         if not self.is_calibrated:
@@ -1204,7 +1122,7 @@ class BinocularCalibrator:
 
         telemetry_file = os.path.join(os.path.dirname(os.path.abspath(filepath)), "pursuit_telemetry.json")
         if not self.pursuit_records and os.path.exists(telemetry_file):
-            return      # a loaded calibration (Re-centre, slip-only fine-tune) has no frames: keep the saved ones
+            return      # preserve existing pursuit telemetry when saving a loaded calibration without frames
         try:
             with open(telemetry_file, "w", encoding="utf-8") as f_tel:
                 json.dump({
@@ -1232,7 +1150,6 @@ class BinocularCalibrator:
         calib_archive = os.path.join(archive_dir, "calibration.json")
         self.save(calib_archive)
 
-        # Save static_validation.json
         static_val_path = os.path.join(archive_dir, "static_validation.json")
         try:
             with open(static_val_path, "w", encoding="utf-8") as f:
@@ -1247,14 +1164,12 @@ class BinocularCalibrator:
         except Exception as e:
             print(f"[Calibrator] Could not save static_validation.json: {e}")
 
-        # Save summary.txt
         summary_path = os.path.join(archive_dir, "summary.txt")
         try:
             self._write_summary_txt(summary_path, algorithm_name)
         except Exception as e:
             print(f"[Calibrator] Could not save summary.txt: {e}")
 
-        # Sync active root files
         if root_dir is not None and os.path.isdir(root_dir):
             try:
                 import shutil
@@ -1290,7 +1205,6 @@ class BinocularCalibrator:
             f"Status / Grade:   {grade}",
             "",
             "--- ACCURACY & PRECISION SUMMARY ---",
-            # mean_error_px = the unseen validation dots (4 VAL dots, or the fine-tune's held-out new dots)
             f"Validation Mean Error:      {mean_err:.1f} px (~{mean_err / 39.5:.2f} deg)" if mean_err is not None else "Validation Mean Error:      N/A",
             f"Validation 95% Error:       {p95_err:.1f} px (~{p95_err / 39.5:.2f} deg)" if p95_err is not None else "Validation 95% Error:       N/A",
             *([(lambda e: f"End Shift (4 check dots):   ({e['shift_px'][0]:+.0f}, {e['shift_px'][1]:+.0f}) px "
@@ -1386,7 +1300,7 @@ class BinocularCalibrator:
             self.affine = np.array(d["affine"], float).reshape(3, 2) if d.get("affine") else None
             self.anchors = d.get("anchors")
             self.metrics = d.get("metrics", {})
-            if isinstance(self.metrics.get("grade"), str):     # files saved before 2026-11-27: old grade A name
+            if isinstance(self.metrics.get("grade"), str):     # strip legacy grade A suffix
                 self.metrics["grade"] = self.metrics["grade"].replace(" - CLINICAL GRADE", "")
             self.is_calibrated = (
                 self.w_left is not None or self.w_right is not None or

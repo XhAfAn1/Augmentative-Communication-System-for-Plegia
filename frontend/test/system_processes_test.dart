@@ -39,7 +39,6 @@ void main() {
     expect(sp.tracker.state, ServiceState.running, reason: sp.tracker.detail);
     expect(sp.tracker.process!.pid, isNot(firstPid));
     final trackerPid = sp.tracker.process!.pid, backendPid = sp.backend.process!.pid;
-    // log file
     expect(File('$root/logs/tracker.log').readAsStringSync(), contains('simulated crash'));
     await sp.stopAll();
     expect(File('$root/logs/tracker.log').readAsStringSync(), contains('graceful shutdown'));

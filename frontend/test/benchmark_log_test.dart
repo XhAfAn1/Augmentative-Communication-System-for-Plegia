@@ -1,4 +1,4 @@
-// Benchmark sessions (2026-11-25): selections on the keyboard screen are written to events.jsonl with id, kind,
+// Benchmark sessions: selections on the keyboard screen are written to events.jsonl with id, kind,
 // source, screen rectangle and the text before / after; the target frame is drawn; scoring helpers.
 import 'dart:convert';
 import 'dart:io';

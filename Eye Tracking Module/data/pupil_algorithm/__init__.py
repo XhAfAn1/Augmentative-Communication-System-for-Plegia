@@ -1,18 +1,14 @@
 #!/usr/bin/env python3
 """
 pupil_algorithm package
-=======================
+
 Pupil detection algorithms:
   ArcFit  - default. Reflection-aware visible-arc fit with eye profile (arc_pupil.py)
-  Orlosky - multi-threshold contour extraction, kept as a stable fallback (orlosky.py)
+  Orlosky - multi-threshold contour extraction fallback (orlosky.py)
   None    - detection off
 
-Removed algorithms (PuReST, Pupil Labs, Hybrid Fusion, ApexPupil) are kept in
-research/removed_algorithms/ for reference only.
-
-All detectors operate in a fixed 640x480 coordinate frame. Frames of any
-other size are resized before detection so boundary cages and calibration
-models always share one coordinate system.
+All detectors operate in a fixed 640x480 coordinate frame so boundary cages
+and calibration models always share one coordinate system.
 """
 
 from typing import Dict, Any, Optional, Tuple
@@ -34,9 +30,9 @@ ALGORITHM_CLASSES = {
 ALGORITHM_NAMES = ["ArcFit", "Orlosky"]
 
 ALGORITHM_COLORS = {
-    "ArcFit": (80, 255, 160),        # Mint
-    "Orlosky": (0, 215, 255),        # Gold
-    "None": (140, 140, 140),         # Muted gray
+    "ArcFit": (80, 255, 160),
+    "Orlosky": (0, 215, 255),
+    "None": (140, 140, 140),
 }
 
 ALGORITHM_DISPLAY = {

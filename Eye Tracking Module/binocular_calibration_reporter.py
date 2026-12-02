@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
 """
-binocular_calibration_reporter.py
-=================================
-9-panel diagnostic chart for the binocular calibration.
+9-panel diagnostic chart for binocular calibration.
 
-Every panel is drawn from measured values in the metrics dictionary produced
-by BinocularCalibrator. If a measurement is missing, the panel says so instead
-of plotting an estimate.
+All panels are drawn from measured values in the metrics dictionary produced by
+BinocularCalibrator; missing measurements are labelled instead of estimated.
 """
 
 import os
@@ -20,8 +17,7 @@ import matplotlib.pyplot as plt
 from matplotlib.gridspec import GridSpec
 import matplotlib.patches as patches
 
-# white chart (user, 2026-11-27; was a black background). Colours darkened so they read on white;
-# left = teal, right = amber like the Eye View accents.
+# Light-theme palette darkened for contrast; left = teal, right = amber.
 PAL_BG     = "#ffffff"
 PAL_PANEL  = "#ffffff"
 PAL_BORDER = "#d0d7de"
@@ -33,7 +29,7 @@ PAL_TEXT   = "#1f2328"
 PAL_MUTED  = "#57606a"
 PAL_DIM    = "#8c959f"
 PAL_ORANGE = "#e36209"
-PAL_INK    = "#24292f"   # target markers / paths (were white)
+PAL_INK    = "#24292f"   # target markers / paths
 PAL_LABEL_BG = "#ffffff"
 
 PX_PER_DEG = 39.5  # approx. for a 1920px-wide 24" display at 60 cm; label only
@@ -80,7 +76,7 @@ def generate_binocular_chart(metrics: Dict[str, Any], save_path: str = "binocula
     l_mean = metrics.get("left_mean_error_px")
     r_mean = metrics.get("right_mean_error_px")
     m_jitter = metrics.get("mean_jitter")
-    grade = str(metrics.get("grade", "N/A")).replace(" - CLINICAL GRADE", "")   # old grade A name (before 2026-11-27)
+    grade = str(metrics.get("grade", "N/A")).replace(" - CLINICAL GRADE", "")   # strip legacy grade A suffix
     grid_px = metrics.get("grid_px") or []
     val_px = metrics.get("val_px") or []
     pursuit_px = metrics.get("pursuit_px") or []
@@ -97,7 +93,6 @@ def generate_binocular_chart(metrics: Dict[str, Any], save_path: str = "binocula
                  f"Algorithm: {pupil_alg}  ·  Model: {model_type}  ·  Screen: {sw}x{sh}  ·  Status: {grade}  ·  Mean Error: {fmt_err}",
                  fontsize=14, fontweight='bold', color=PAL_CYAN, y=0.975)
 
-    # ---------------------------------------------------------------- Panel 1
     ax1 = fig.add_subplot(gs[0, 0], facecolor=PAL_PANEL)
     ax1.set_title("1. VALIDATION ACCURACY", fontsize=11, fontweight='bold', color=PAL_TEXT, pad=8)
     if metrics.get("has_validation"):
@@ -110,7 +105,6 @@ def generate_binocular_chart(metrics: Dict[str, Any], save_path: str = "binocula
     else:
         _na(ax1, "No validation points were collected")
 
-    # ---------------------------------------------------------------- Panel 2
     ax2 = fig.add_subplot(gs[0, 1], facecolor=PAL_PANEL)
     sv_records = metrics.get("static_val_landings") or metrics.get("static_val_records") or []
     val_landings = [v for v in metrics.get("val_landings", []) if v.get("fused") is not None]
@@ -122,7 +116,6 @@ def generate_binocular_chart(metrics: Dict[str, Any], save_path: str = "binocula
         title_suffix = f" (Mean: {mean_err:.1f}px)"
     ax2.set_title(f"2. 9-POINT STATIC VALIDATION & DRIFT VECTORS{title_suffix}", fontsize=11, fontweight='bold', color=PAL_TEXT, pad=8)
 
-    # Draw grid target anchor positions
     for gx, gy in grid_px:
         ax2.scatter(gx, gy, marker='+', s=120, color=PAL_INK, linewidths=2.0, zorder=4)
         ax2.add_patch(patches.Circle((gx, gy), radius=35, edgecolor='#7fbf8f', facecolor='none', linestyle='--', linewidth=1.1, zorder=3))
@@ -175,7 +168,6 @@ def generate_binocular_chart(metrics: Dict[str, Any], save_path: str = "binocula
     ax2.set_ylabel("Screen Y (px)", fontsize=8.5, color=PAL_MUTED)
     ax2.grid(True, linestyle='--', alpha=0.2)
 
-    # ---------------------------------------------------------------- Panel 3
     ax3 = fig.add_subplot(gs[0, 2], facecolor=PAL_PANEL)
     ax3.set_title("3. FIXATION PRECISION (SCREEN-SPACE JITTER)", fontsize=11, fontweight='bold', color=PAL_TEXT, pad=8)
     series = [(metrics.get("jitters_left") or [], "Left Eye", PAL_CYAN),
@@ -200,7 +192,6 @@ def generate_binocular_chart(metrics: Dict[str, Any], save_path: str = "binocula
     ax3.set_ylabel("Mean radial deviation during fixation (screen px)", fontsize=9, color=PAL_MUTED)
     ax3.grid(axis='y', linestyle='--', alpha=0.25)
 
-    # ---------------------------------------------------------------- Panel 4
     ax4 = fig.add_subplot(gs[1, 0], facecolor=PAL_PANEL)
     ax4.set_title("4. SMOOTH PURSUIT TRAJECTORY (UNFILTERED GAZE)", fontsize=11, fontweight='bold', color=PAL_TEXT, pad=8)
     for p1, p2 in pursuit_px:
@@ -238,7 +229,6 @@ def generate_binocular_chart(metrics: Dict[str, Any], save_path: str = "binocula
     ax4.set_ylabel("Screen Y (px)", fontsize=8.5, color=PAL_MUTED)
     ax4.grid(True, linestyle='--', alpha=0.2)
 
-    # ---------------------------------------------------------------- Panel 5
     ax5 = fig.add_subplot(gs[1, 1], facecolor=PAL_PANEL)
     ax5.set_title("5. STATIC ANCHOR RESIDUALS (TRAINING FIT PER POINT)", fontsize=11, fontweight='bold', color=PAL_TEXT, pad=8)
     tl = metrics.get("train_left") or {}
@@ -283,7 +273,6 @@ def generate_binocular_chart(metrics: Dict[str, Any], save_path: str = "binocula
     else:
         _na(ax5, "No training residuals available")
 
-    # ---------------------------------------------------------------- Panel 6
     ax6 = fig.add_subplot(gs[1, 2], facecolor=PAL_PANEL)
     ax6.set_title("6. REGIONAL ACCURACY (UP / CENTER / DOWN)", fontsize=11, fontweight='bold', color=PAL_TEXT, pad=8)
     reg = metrics.get("regional") or {}
@@ -297,7 +286,6 @@ def generate_binocular_chart(metrics: Dict[str, Any], save_path: str = "binocula
     else:
         _na(ax6, "No regional data")
 
-    # ---------------------------------------------------------------- Panel 7
     ax7 = fig.add_subplot(gs[2, 0], facecolor=PAL_PANEL)
     ax7.set_title("7. STATIC POINT SIGNAL QUALITY (ACCEPTED FRAMES)", fontsize=11, fontweight='bold', color=PAL_TEXT, pad=8)
     ql = [100.0 * q for q in (metrics.get("static_quality_left") or [])]
@@ -320,7 +308,6 @@ def generate_binocular_chart(metrics: Dict[str, Any], save_path: str = "binocula
     ax7.set_ylabel("Frames with accepted pupil (%)", fontsize=9, color=PAL_MUTED)
     ax7.grid(axis='y', linestyle='--', alpha=0.25)
 
-    # ---------------------------------------------------------------- Panel 8
     ax8 = fig.add_subplot(gs[2, 1], facecolor=PAL_PANEL)
     ax8.set_title("8. PREDICTED AAC KEY HIT RATE BY KEY SIZE", fontsize=11, fontweight='bold', color=PAL_TEXT, pad=8)
     b_rates = [metrics.get("hit_40"), metrics.get("hit_60"), metrics.get("hit_80"), metrics.get("hit_100")]
@@ -342,7 +329,6 @@ def generate_binocular_chart(metrics: Dict[str, Any], save_path: str = "binocula
     ax8.set_ylim(0, 118)
     ax8.grid(axis='y', linestyle='--', alpha=0.25)
 
-    # ---------------------------------------------------------------- Panel 9
     ax9 = fig.add_subplot(gs[2, 2], polar=True, facecolor=PAL_PANEL)
     ax9.set_title("9. AAC SUITABILITY RADAR", fontsize=11, fontweight='bold', color=PAL_TEXT, pad=14)
 

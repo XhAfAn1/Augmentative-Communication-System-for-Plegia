@@ -1,14 +1,8 @@
 #!/usr/bin/env python3
 """
-position_guide_overlay.py
-=========================
-Position Guide (2026-11-22): a manual aid to get back to the head position of the calibration after moving away.
-
-Shows 5 fixed dots (centre + 4 edge middles) and the live gaze pointer, nothing else. The user looks at the dots and
-moves the head until the pointer sits on them; no measuring, no instructions (user's choice).
-
-READ ONLY: it only calls calibrator.predict(). It never changes the calibrator, never saves a file and never touches
-the settings. Closes with [ESC] / [Enter] without any message.
+Read-only manual position guide overlay for returning to the calibrated head position.
+Shows 5 fixed dots and the live gaze pointer without modifying calibration or settings.
+Closes with [ESC] or [Enter].
 """
 
 import time
@@ -58,7 +52,7 @@ class PositionGuideOverlay(tk.Toplevel):
             tx, ty = int(fx * self.sw), int(fy * self.sh)
             c.create_oval(tx - 14, ty - 14, tx + 14, ty + 14, outline=p["TEXT_MUTED"], width=2)
             c.create_oval(tx - 5, ty - 5, tx + 5, ty + 5, fill=p["TEXT_WHITE"], outline="")
-        # the gaze pointer is the whole point of this screen, so it is shown even if "Show gaze pointer" is off
+        # Always show the gaze pointer here even if "Show gaze pointer" is disabled.
         if self.pointer.pos is not None and time.perf_counter() - self.pointer._last_t <= 0.35:
             draw_gaze_pointer(c, self.pointer.pos, self.pointer.trail, big=True)
         self.after(16, self._tick)
@@ -68,5 +62,5 @@ class PositionGuideOverlay(tk.Toplevel):
             return
         self._closed = True
         if callable(self.on_done):
-            self.on_done("")                                  # empty = no message in the app
+            self.on_done("")                                  # empty suppresses app status message
         self.destroy()

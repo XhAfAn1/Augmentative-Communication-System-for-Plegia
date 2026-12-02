@@ -8,22 +8,16 @@ import bisect
 import numpy as np
 from llama_cpp import Llama
 
-# ---------------------------------------------------------
-# 1. FIXED & NORMALIZED FREQUENCY TRIE (Unigrams)
-# ---------------------------------------------------------
 class FrequencyTrie:
-    """vocab.json word list for prefix completion (name kept from the old trie; same results, same interface).
-    Was a tree of Python objects (~99 MB, 18 ms for a 1-letter prefix); now one alphabetical list + bisect (~14 MB,
-    < 1 ms). Order = highest frequency first; equal frequencies (most of the 158k words share one) keep the old
-    trie's depth-first order, so every prefix gives exactly the old list (checked on 12,466 prefixes,
-    research/tests_20261123). Call insert() for each word, then build_cache() once."""
+    """Sorted-list prefix index over vocab.json (highest frequency first, deterministic DFS tie-break).
+    Call insert() for each word, then build_cache() once."""
 
     def __init__(self):
         self.top_global_words = []
-        self._all_words = []          # (word, frequency) as inserted, until build_cache()
-        self._alpha = []              # all words, alphabetical
+        self._all_words = []
+        self._alpha = []
         self._freq = np.zeros(0, dtype=np.int64)
-        self._rank = np.zeros(0, dtype=np.int32)   # old trie depth-first position: breaks frequency ties
+        self._rank = np.zeros(0, dtype=np.int32)   # DFS tie-breaker for equal frequencies
         self._cache = {}
 
     def insert(self, word: str, frequency: int):
@@ -32,7 +26,7 @@ class FrequencyTrie:
         self._all_words.append((word, frequency))
 
     def build_cache(self):
-        freq, words = {}, []                     # first insertion order; a repeated word keeps its highest count
+        freq, words = {}, []                     # keep highest frequency per word in first-insertion order
         for w, f in self._all_words:
             if w in freq:
                 freq[w] = max(freq[w], f)
@@ -73,7 +67,7 @@ class FrequencyTrie:
         if prefix in self._cache:
             return self._cache[prefix][:top_n]
         lo = bisect.bisect_left(self._alpha, prefix)
-        hi = bisect.bisect_left(self._alpha, prefix[:-1] + chr(ord(prefix[-1]) + 1))   # all words with the prefix
+        hi = bisect.bisect_left(self._alpha, prefix[:-1] + chr(ord(prefix[-1]) + 1))
         top_words = []
         if hi > lo:
             idx = np.lexsort((self._rank[lo:hi], -self._freq[lo:hi]))[:top_n] + lo
@@ -81,9 +75,6 @@ class FrequencyTrie:
         self._cache[prefix] = top_words
         return top_words
 
-# ---------------------------------------------------------
-# 2. CONTEXT MANAGER & N-GRAM PREDICTORS
-# ---------------------------------------------------------
 class ContextManager:
     @staticmethod
     def get_context(text: str, n: int = 2) -> str:
@@ -136,12 +127,8 @@ HIDDEN_PROFILES = ["Benchmark"]
 
 
 class UserProfile:
-    """One person's learning, kept apart from other profiles (testing never teaches the patient profile):
-    - ngrams:  their word pairs / triples (same engine as before)
-    - words:   how often they used each word (also words missing from vocab.json, e.g. names)
-    - phrases: every spoken sentence with use count and last use (phrase memory)
-    Saved to profiles/<name>/learning.json after every spoken sentence: temp file + replace, so a crash or
-    power cut can never leave a half-written file."""
+    """Per-user n-gram, word-frequency, and phrase memory stored in profiles/<name>/learning.json.
+    Writes atomically via a temp file + os.replace so crashes never leave a half-written file."""
 
     def __init__(self, name: str, folder: str = None):
         self.name = name
@@ -216,9 +203,6 @@ class TrigramPredictor(BaseNgramEngine):
     """Global N-gram model loaded from pre-trained trigrams.json."""
     pass
 
-# ---------------------------------------------------------
-# 3. RANKING ENGINE (Dynamic Weights)
-# ---------------------------------------------------------
 class RankingEngine:
     @staticmethod
     def rank_candidates(
@@ -229,40 +213,25 @@ class RankingEngine:
         word_count: int = 1,
         top_n: int = 5
     ):
-        """
-        Combines scores using DYNAMIC weighting based on n-gram evidence strength
-        AND sentence length. Longer sentences = more LLM weight (it understands
-        long-range context better than n-grams).
-
-        FIX 1: LLM floor raised from 0.15 -> 0.40 so it always has real influence.
-        FIX 3: N-gram top-10 candidates are re-scored by LLM agreement before merge.
-        FIX 4: Word count scaling — every word beyond 2 adds +3% LLM weight.
-        """
+        """Combines personalization, trigram, and LLM scores with dynamic weighting.
+        Weights shift toward the LLM as sentence length grows, with a floor of 0.40."""
         all_words = set(pers_scores.keys()) | set(trigram_scores.keys()) | set(llm_scores.keys())
 
-        # Compute n-gram combined scores (best of personalization + trigram)
         ngram_combined = {}
         for word in set(pers_scores.keys()) | set(trigram_scores.keys()):
             p = pers_scores.get(word, 0.0)
             t = trigram_scores.get(word, 0.0)
             ngram_combined[word] = max(p, t)
 
-        # FIX 3: Re-score n-gram candidates by their LLM agreement
-        # Words that both n-gram AND LLM agree on get a significant boost.
-        # Words that only n-gram likes but LLM ignores get a mild penalty.
+        # Re-score n-gram candidates by LLM agreement
         if llm_scores:
             for word in list(ngram_combined.keys()):
                 llm_agreement = llm_scores.get(word, 0.0)
-                # Boost by up to 50% if LLM agrees; penalize by 20% if LLM completely ignores it
                 if llm_agreement > 0.5:
                     ngram_combined[word] = min(1.0, ngram_combined[word] * 1.5)
                 elif llm_agreement == 0.0:
                     ngram_combined[word] = ngram_combined[word] * 0.8
 
-        # FIX 1 + FIX 4: Dynamic weight with raised floor (0.40) + length scaling.
-        # - Base LLM floor: 0.40 (was 0.15) — LLM always has meaningful influence
-        # - Length bonus: +3% per word beyond 2 words (up to +20% extra)
-        # - High n-gram confidence reduces LLM share, but never below the floor
         base_llm_floor = 0.40
         length_bonus = min(0.20, max(0, word_count - 2) * 0.03)
         llm_floor = min(0.75, base_llm_floor + length_bonus)
@@ -278,9 +247,6 @@ class RankingEngine:
         sorted_words = sorted(final_scores.items(), key=lambda x: x[1], reverse=True)
         return [word for word, score in sorted_words[:top_n]]
 
-# ---------------------------------------------------------
-# 4. INTELLECTUAL HYBRID ORCHESTRATOR (Upgraded)
-# ---------------------------------------------------------
 class HybridKeyboardBackend:
     _fast_topk = False      # True after _check_fast_topk passed (set in _load_llm_models)
 
@@ -294,7 +260,6 @@ class HybridKeyboardBackend:
         self.personalization = PersonalizationEngine()
         self.trigram = TrigramPredictor()
 
-        # ACTION 3: Session history buffer (last 5 completed sentences)
         self.session_history = collections.deque(maxlen=5)
 
         self.conv_freq = collections.Counter()   # everyday-conversation word frequency (from trigrams.json)
@@ -309,7 +274,6 @@ class HybridKeyboardBackend:
         else:
             print(f"Warning: {vocab_path} not found. Trie will be empty.")
 
-        # Load pre-trained trigrams
         trigrams_path = "trigrams.json"
         if os.path.exists(trigrams_path):
             print(f"[Backend] Loading pre-trained trigrams from {trigrams_path}...")
@@ -327,17 +291,12 @@ class HybridKeyboardBackend:
         else:
             print(f"Warning: {trigrams_path} not found. TrigramPredictor will start empty.")
 
-        # Profiles: each person's learning is kept apart (see UserProfile)
         self.profile = None
         self.set_profile(self._read_active_profile())
 
-        # Initialize the dual LLM models
         self.ai_cache = {}
         self._load_llm_models(use_gpu=use_gpu)
 
-    # ---------------------------------------------------------
-    # PROFILES
-    # ---------------------------------------------------------
     def _active_file(self):
         return os.path.join(PROFILES_DIR, "active.txt")
 
@@ -418,8 +377,8 @@ class HybridKeyboardBackend:
         target_device = gpu_info["device_name"] if (use_gpu and gpu_info["llama_cuda"]) else "CPU"
         print(f"[Backend] Loading models targeting {target_device} (use_gpu={use_gpu}, n_gpu_layers={gpu_layers})...")
 
-        # logits_all=False: only the last token's scores are needed (see _top_next_tokens); logits_all=True kept a
-        # score row for every prompt token and made each Space ~10x slower (research/tests_20261123)
+        # logits_all=False: only the last token's scores are needed (see _top_next_tokens);
+        # logits_all=True keeps a score row for every prompt token (~10x slower per Space).
         self.fast_llm = Llama(
             model_path=self.fast_gguf_path,
             n_ctx=512,
@@ -429,7 +388,7 @@ class HybridKeyboardBackend:
             n_threads=8
         )
         self._fast_topk = self._check_fast_topk()
-        if not self._fast_topk:                  # e.g. a newer llama-cpp-python: back to the old, slower way
+        if not self._fast_topk:                  # Fall back to logits_all=True if fast top-k check fails
             del self.fast_llm
             self.fast_llm = Llama(model_path=self.fast_gguf_path, n_ctx=512, n_gpu_layers=gpu_layers,
                                   logits_all=True, verbose=False, n_threads=8)
@@ -470,14 +429,8 @@ class HybridKeyboardBackend:
             "active_mode": active_mode,
         }
 
-    # ---------------------------------------------------------
-    # INTERNAL: Build context-aware LLM prompt (Action 1)
-    # ---------------------------------------------------------
     def _build_llm_prompt(self, current_sentence: str) -> str:
-        """
-        Builds the prompt for the 0.5B word prediction model, specifically instructing
-        it to focus on daily life conversation words.
-        """
+        """Builds the prompt for the 0.5B daily-conversation word prediction model."""
         history_str = ""
         history = list(self.session_history)       # copy: a spoken sentence may be added at the same moment
         if history:
@@ -495,16 +448,9 @@ class HybridKeyboardBackend:
         )
         return prompt
 
-    # ---------------------------------------------------------
-    # INTERNAL: Get LLM scores (Actions 1, 5)
-    # ---------------------------------------------------------
     def _top_next_tokens(self, prompt: str, n: int = 200) -> dict:
-        """{token text: logprob} of the n most likely next tokens - the same dict as
-        create_completion(prompt, max_tokens=1, logprobs=n, temperature=0)["choices"][0]["logprobs"]["top_logprobs"][0],
-        but without logits_all=True: the prompt is evaluated (reusing the cached prefix like Llama.generate) and only
-        the LAST token's scores are read. Same tokenization, the library's own logits_to_logprobs, same sort.
-        Measured: 15/16 presses bit-identical, the cold first press differs only by CPU rounding (~0.2 %); median
-        264 -> 27 ms per Space. Uses llama-cpp-python 0.3.28 internals - checked at load (_check_fast_topk)."""
+        """Returns {token_text: logprob} for the top n next tokens using only the last token's logits.
+        Reuses the KV-cache prefix via llama-cpp-python 0.3.28 internals (validated at load by _check_fast_topk)."""
         llm = self.fast_llm
         bos = llm.token_bos()
         toks = (([bos] if (llm._model.add_bos_token() and bos != -1) else [])
@@ -524,15 +470,15 @@ class HybridKeyboardBackend:
             llm.eval(toks)
         logits = np.ctypeslib.as_array(llm._ctx.get_logits(), shape=(llm.n_vocab(),)).copy()
         logp = Llama.logits_to_logprobs(logits)
-        cand = np.nonzero(logp >= np.partition(logp, -n)[-n])[0]          # the top n, ties included
-        best_n = sorted(((float(logp[t]), int(t)) for t in cand), reverse=True)[:n]   # library's sort key
+        cand = np.nonzero(logp >= np.partition(logp, -n)[-n])[0]
+        best_n = sorted(((float(logp[t]), int(t)) for t in cand), reverse=True)[:n]
         top = {llm.detokenize([t]).decode("utf-8", errors="ignore"): v for v, t in best_n}
         best = best_n[0][1]                         # the greedy (temperature 0) token, as the library adds it
         top[llm.detokenize([best], prev_tokens=toks).decode("utf-8", errors="ignore")] = float(logp[best])
         return top
 
     def _check_fast_topk(self) -> bool:
-        """Startup check of _top_next_tokens (it relies on llama-cpp-python internals); False -> old way."""
+        """Startup check of _top_next_tokens (relies on llama-cpp-python internals); False falls back to logits_all."""
         try:
             top = self._top_next_tokens("Sentence: I want", 5)
             if len(top) >= 1 and all(isinstance(v, float) and v <= 0.0 for v in top.values()):
@@ -544,10 +490,7 @@ class HybridKeyboardBackend:
         return False
 
     def _get_llm_scores(self, current_sentence: str) -> dict:
-        """
-        Always runs the LLM with a context-aware prompt and expanded logprobs.
-        Returns a normalized {word: score} dict.
-        """
+        """Runs the LLM with a context-aware prompt and returns normalized {word: score}."""
         prompt = self._build_llm_prompt(current_sentence)
 
         try:
@@ -557,9 +500,9 @@ class HybridKeyboardBackend:
                 output = self.fast_llm.create_completion(
                     prompt=prompt,
                     max_tokens=1,
-                    logprobs=200,       # ACTION 5: was 50, now 200 for broader candidates
+                    logprobs=200,
                     echo=False,
-                    temperature=0,      # Greedy, deterministic — best single prediction
+                    temperature=0,
                 )
                 top_tokens = output["choices"][0]["logprobs"]["top_logprobs"][0]
         except Exception as e:
@@ -591,16 +534,9 @@ class HybridKeyboardBackend:
 
         return {w: s / max_score for w, s in raw_scores.items()}
 
-    # ---------------------------------------------------------
-    # INTERNAL: N-gram scores with Katz Backoff (Action 4)
-    # ---------------------------------------------------------
     def _get_ngram_scores_with_backoff(self, text: str) -> tuple[dict, dict, int]:
-        """
-        Gets n-gram scores using Katz Backoff:
-        Tries 2-word context → 1-word context → global unigram top words.
-        Returns (pers_scores, trigram_scores, total_confidence).
-        """
-        # --- Try 2-word (trigram) context ---
+        """Gets n-gram scores using Katz Backoff (2-word -> 1-word -> global unigrams).
+        Returns (pers_scores, trigram_scores, total_confidence)."""
         ctx2 = ContextManager.get_context(text, n=2)
         pers_scores_2 = self.personalization.get_scores(ctx2)
         trigram_scores_2 = self.trigram.get_scores(ctx2)
@@ -609,7 +545,6 @@ class HybridKeyboardBackend:
             self.trigram.get_total_confidence(ctx2)
         )
 
-        # --- Try 1-word (bigram) context ---
         ctx1 = ContextManager.get_context(text, n=1)
         pers_scores_1 = self.personalization.get_scores(ctx1)
         trigram_scores_1 = self.trigram.get_scores(ctx1)
@@ -628,14 +563,12 @@ class HybridKeyboardBackend:
         for word, score in trigram_scores_1.items():
             merged_trigram[word] = score * 0.7
 
-        # 2-gram scores override 1-gram scores where they exist
         for word, score in pers_scores_2.items():
             merged_pers[word] = score
 
         for word, score in trigram_scores_2.items():
             merged_trigram[word] = score
 
-        # If still completely empty, fall back to global unigram top words
         total_conf = conf_2 + conf_1
         if not merged_pers and not merged_trigram:
             fallback = {w: 1.0 / (i + 1) for i, w in enumerate(self.trie.top_global_words)}
@@ -643,36 +576,23 @@ class HybridKeyboardBackend:
 
         return merged_pers, merged_trigram, total_conf
 
-    # ---------------------------------------------------------
-    # TOKEN VALIDATION
-    # ---------------------------------------------------------
     def clean_and_validate_token(self, token_str: str):
         clean = token_str.replace("Ġ", "").replace(" ", "").strip().lower()
         clean = re.sub(r"^[^\w]+|[^\w]+$", "", clean)
         if not re.match(r"^[a-z]+(?:'[a-z]+)?$", clean):
             return None
-        # only real words: the word list (vocab.json) or a word this profile has spoken (names etc.). Was "or any
-        # piece of 4+ letters", which let word pieces such as "medicat" (first token of "medication") through.
+        # Reject subword fragments; allow only vocab words or words spoken by this profile
         if self.trie.is_valid_word(clean) or clean in self.profile.words:
             return clean
         return None
 
-    # ---------------------------------------------------------
-    # PUBLIC: On Spacebar Fast — Instant N-Gram Prediction
-    # ---------------------------------------------------------
     def on_spacebar_fast(self, current_sentence: str):
-        """
-        Instant statistical prediction using only N-grams and the Trie.
-        Returns in < 1ms to give the user the illusion of zero latency
-        while the heavy LLM thinks in the background.
-        """
+        """Instant statistical prediction (< 1ms) using only N-grams and the Trie."""
         if not current_sentence.strip():
             return []
 
-        # Get n-gram scores with Katz Backoff
         pers_scores, trigram_scores, _ = self._get_ngram_scores_with_backoff(current_sentence)
 
-        # Merge and sort
         all_words = set(pers_scores.keys()) | set(trigram_scores.keys())
         final_scores = {}
         for word in all_words:
@@ -688,35 +608,23 @@ class HybridKeyboardBackend:
         results = [{"word": w, "source": "trie"} for w in top_words]
         return results
 
-    # ---------------------------------------------------------
-    # PUBLIC: On Spacebar AI — Heavy Hybrid Prediction
-    # ---------------------------------------------------------
     def on_spacebar(self, current_sentence: str):
-        """
-        Triggered at word boundaries. Now used asynchronously by the UI.
-        Runs the heavy Llama 3B model and perfectly blends the scores.
-        Takes ~250ms.
-        """
+        """Triggered at word boundaries; blends n-gram backoff and LLM predictions."""
         if not current_sentence.strip():
             return []
 
-        # Get n-gram scores with Katz Backoff
         pers_scores, trigram_scores, total_ngram_conf = self._get_ngram_scores_with_backoff(current_sentence)
 
-        # Always run LLM with rich context prompt (FIX 2: neutral prompt)
         llm_scores = self._get_llm_scores(current_sentence)
 
-        # FIX 4: Compute word count to scale LLM weight with sentence length
         word_count = len(re.findall(r"\b[a-zA-Z]+\b", current_sentence))
 
-        # Compute effective LLM weight for logging
         base_llm_floor = 0.40
         length_bonus = min(0.20, max(0, word_count - 2) * 0.03)
         llm_floor = min(0.75, base_llm_floor + length_bonus)
         effective_llm_w = max(llm_floor, 1.0 / (1.0 + total_ngram_conf * 0.05))
         print(f"[Engine] words={word_count}, ngram_conf={total_ngram_conf}, LLM_weight={effective_llm_w:.2f}")
 
-        # Dynamic ranking with FIX 1 (raised floor), FIX 3 (re-ranking), FIX 4 (length scaling)
         top_words = RankingEngine.rank_candidates(
             pers_scores,
             trigram_scores,
@@ -725,10 +633,9 @@ class HybridKeyboardBackend:
             word_count=word_count,
             top_n=200
         )
-        self._last_cands = (current_sentence.rstrip(), list(top_words))   # for completing the next word
+        self._last_cands = (current_sentence.rstrip(), list(top_words))
         top_words = top_words[:10]
 
-        # Map source for UI
         results = []
         for w in top_words:
             if w in pers_scores or w in trigram_scores:
@@ -738,30 +645,20 @@ class HybridKeyboardBackend:
 
         return results
 
-    # ---------------------------------------------------------
-    # PUBLIC: On Sentence Submitted (Action 3)
-    # ---------------------------------------------------------
     def on_sentence_submitted(self, sentence: str):
-        """
-        Called when the user finishes a sentence (hits enter or submits).
-        Adds the sentence to the session history buffer and triggers learning.
-        """
+        """Records a submitted sentence in session history and updates user personalization."""
         sentence = sentence.strip()
         if sentence:
             self.session_history.append(sentence)
             print(f"[Backend] Session history updated. Buffer size: {len(self.session_history)}")
             self.learn_user_typing(sentence)
 
-    # ---------------------------------------------------------
-    # PUBLIC: Smart Compose / Sentence Completion
-    # ---------------------------------------------------------
     def on_sentence_completion(self, current_text: str, count: int = 5):
         """Generates full-sentence completions based on the typed text."""
         clean_input = current_text.lower().strip()
         if not clean_input:
             return []
 
-        # Phrase memory first: sentences this profile has spoken that start with the typed text
         matches = self.profile.phrases_for(current_text, n=3)
         seen = {UserProfile.key(m) for m in matches}
         try:
@@ -842,9 +739,6 @@ class HybridKeyboardBackend:
 
         return matches[:count]
 
-    # ---------------------------------------------------------
-    # PUBLIC: On Letter Typed — Prefix Prediction
-    # ---------------------------------------------------------
     def on_letter_typed(self, prefix: str, context: str = None):
         """Prefix completion. With `context` (the whole typed text) words that fit the sentence come first.
         Order: sentence-fitting candidates, the profile's own words, the model's last candidates,
@@ -888,9 +782,6 @@ class HybridKeyboardBackend:
         cand.sort(key=lambda w: (self.conv_freq.get(w, 0) == 0, -self.conv_freq.get(w, 0), order[w]))
         return cand[:n]
 
-    # ---------------------------------------------------------
-    # PUBLIC: Learn User Typing (Action 6 — Fixed)
-    # ---------------------------------------------------------
     def learn_user_typing(self, full_sentence: str):
         """Learns a spoken sentence into the ACTIVE profile only (n-grams, words, phrase memory) and saves it."""
         self.profile.learn(full_sentence)

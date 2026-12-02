@@ -6,13 +6,11 @@ import os
 import json
 import threading
 
-# Import our backend logic
 from backend import HybridKeyboardBackend
 from tts_manager import tts_manager
 
 app = FastAPI(title="Hybrid Keyboard API")
 
-# Allow CORS for local development
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -21,7 +19,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Global backend instance
 backend = None
 backend_lock = threading.Lock()  # For state updates (learning, profile) and model reloads
 fast_ai_lock = threading.Lock()  # For 0.5B word predictions
@@ -89,7 +86,7 @@ async def startup_event():
     
     if os.path.exists(fast_gguf_path) and os.path.exists(heavy_gguf_path) and os.path.exists(vocab_path):
         print("Initializing backend engine on startup...")
-        use_gpu = bool(load_settings().get("use_gpu", True))     # the user's last choice (Settings > GPU)
+        use_gpu = bool(load_settings().get("use_gpu", True))
         backend = HybridKeyboardBackend(fast_gguf_path=fast_gguf_path, heavy_gguf_path=heavy_gguf_path,
                                         vocab_path=vocab_path, use_gpu=use_gpu)
     else:
@@ -210,12 +207,9 @@ def set_gpu_settings(req: GpuToggleRequest):
     with backend_lock, sentence_lock:          # no sentence may run while the models are reloaded
         with fast_ai_lock:
             info = backend.set_gpu_mode(req.enabled)
-            save_setting("use_gpu", bool(req.enabled))          # used again at the next start
+            save_setting("use_gpu", bool(req.enabled))
             return info
 
-# -------------------------------------------------------------
-# Text-to-Speech (TTS) Endpoints
-# -------------------------------------------------------------
 @app.get("/api/tts/voices")
 def get_tts_voices():
     """Returns available TTS engines, voices, and metadata."""

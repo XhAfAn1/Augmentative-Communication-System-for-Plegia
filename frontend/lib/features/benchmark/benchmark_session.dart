@@ -10,17 +10,12 @@ import '../../core/services/system_processes.dart';
 import '../../core/services/tracker_client.dart';
 import '../keyboard/gaze_keyboard.dart' show flutterDwellEnabled, flutterSpacebarEnabled;
 
-/// One benchmark session (result analysis/BENCHMARK_SESSION_PLAN.md): participant ID, session folder, the stages in
-/// order, Next / Retry after each stage, and the settings used during the session (restored at the end).
-///
-/// Folder: <Combined System>/sessions/<P01>/<S01_yyyyMMdd_HHmm>/
-///   meta.json, events.jsonl (app), gaze.csv, status.csv, input.csv, emg.csv, tracker_meta.json, calibration/ (tracker)
-/// Questionnaires (SUS, NASA-TLX, comfort) are filled in on paper after the session.
+/// Manages a participant benchmark session: folder creation, stage progression, and restoring settings on exit.
 enum BenchPhase { setup, intro, running, check, finished }
 
 class BenchStage {
   final String id, title, instruction;
-  final bool inKeyboard; // runs on the real keyboard screen (target selection, copy typing)
+  final bool inKeyboard;
   const BenchStage(this.id, this.title, this.instruction, {this.inKeyboard = false});
 }
 
@@ -113,7 +108,6 @@ class BenchmarkSession extends ChangeNotifier {
   static String _stamp(DateTime d) =>
       '${d.year}${_two(d.month)}${_two(d.day)}_${_two(d.hour)}${_two(d.minute)}';
 
-  // ── participants ───────────────────────────────────────────────────────
   static File get _registry => File(_p(root, 'participants.json'));
 
   static List<Map<String, dynamic>> participants() {
@@ -140,7 +134,6 @@ class BenchmarkSession extends ChangeNotifier {
       ..writeAsStringSync(const JsonEncoder.withIndent('  ').convert(data));
   }
 
-  // ── session start / end ────────────────────────────────────────────────
   /// [intake] only for a new participant (null = returning). [setup] = this session's measurements and notes.
   Future<void> start({String? existingId, Map<String, dynamic>? intake, required Map<String, dynamic> setup}) async {
     error = null;
@@ -273,7 +266,6 @@ class BenchmarkSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ── backend profile ────────────────────────────────────────────────────
   static Future<String?> _activeProfile() async {
     try {
       final r = await http.get(Uri.parse('http://127.0.0.1:8000/api/profile')).timeout(const Duration(seconds: 3));
@@ -295,7 +287,6 @@ class BenchmarkSession extends ChangeNotifier {
     }
   }
 
-  // ── stages ─────────────────────────────────────────────────────────────
   void _skipForward() {
     while (stageIndex < benchStages.length && skipStages.contains(benchStages[stageIndex].id)) {
       BenchmarkLog.instance.event('skipped', {'stage_id': benchStages[stageIndex].id, 'by': 'setup'});
@@ -363,7 +354,6 @@ class BenchmarkSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ── target selection ───────────────────────────────────────────────────
   List<String> targets = [];
   int targetIndex = 0;
   double _cueT = 0;
@@ -404,7 +394,6 @@ class BenchmarkSession extends ChangeNotifier {
     Timer(const Duration(milliseconds: 600), _cue); // short gap: the next frame is clearly a new target
   }
 
-  // ── copy typing ────────────────────────────────────────────────────────
   List<String> phrases = [];
   int phraseIndex = 0;
   final List<TypedPhrase> typed = [];

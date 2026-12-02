@@ -1,23 +1,10 @@
 #!/usr/bin/env python3
 """
 gaze_engine.py
-==============
 Real-Time Binocular Gaze Engine & System Mouse Controller.
-
-Faithfully implements the exact mouse control architecture from
-Eye Tracking Module (gaze_mouse.py / gaze_controller.py):
-  * GazeSmoother: Pure exponential moving-average filter on mapped gaze
-    coordinates (alpha in [0.01..0.50]), providing buttery, continuous,
-    inertial mouse glide with zero artificial deadzones or teleporting.
-  * Blink grace period: Freezes cursor position in place for ~240ms
-    during spontaneous blinks so tracking remains uninterrupted.
-  * Gain & DPI scaling:
-        effective_gain = gain * (dpi / 96.0)
-        mx = screen_w/2 + (sx - screen_w/2) * effective_gain
-    Amplifies eye range so natural eye rotations reach all screen corners.
-  * Spacebar-to-Click: Tap Spacebar anywhere to left-click at the cursor.
-  * Global Hotkeys: [F5] Toggle Mouse ON/OFF, [F6] Emergency Stop.
-  * Physical Fail-Safe: Drag real mouse to top-left (0,0) corner to disengage.
+Implements EMA gaze smoothing with blink grace hold, gain/DPI scaling,
+edge-reach boundary expansion, Spacebar-to-Click, F5/F6 hotkeys, and
+a top-left corner physical fail-safe.
 """
 
 import os
@@ -38,30 +25,23 @@ from binocular_calibrator import BinocularCalibrator
 CALIB_FILE = os.path.join(_THIS_DIR, "binocular_calibration.json")
 
 
-# =============================================================================
-# GazeSmoother (Identical to Eye Tracking Module / gaze_mouse.py)
-# =============================================================================
 class GazeSmoother:
     """
     Exponential moving-average gaze smoother with blink grace period.
-    Directly ported from Eye Tracking Module (gaze_mouse.py & gaze_controller.py).
-
-    TIME_BASED (2026-11-17): `alpha` is the smoothing per 1/REF_HZ second, and each update uses
-    a = 1 - (1 - alpha) ** (dt * REF_HZ). The engine updates on every frame of either eye (~60/s with two
-    eyes, ~30/s with one, less with a slow detector); a per-update alpha made the cursor twice as laggy in
-    single-eye mode and with slower detectors. REF_HZ = 60 keeps today's two-eye feel for every alpha.
-    Set TIME_BASED = False to get the old per-update behaviour.
+    When TIME_BASED is True, `alpha` is normalized to REF_HZ (60 Hz) via
+    1 - (1 - alpha)**(dt * REF_HZ) so cursor feel stays consistent across
+    single-eye, dual-eye, and slower-detector frame rates.
     """
     TIME_BASED = True
     REF_HZ = 60.0
 
     def __init__(self, alpha: float = 0.04, grace_s: float = 0.24):
-        self.alpha = float(alpha)          # 0 = max smooth / 1 = no smooth
+        self.alpha = float(alpha)
         self.sx: Optional[float] = None
         self.sy: Optional[float] = None
         self.last_good_time: float = 0.0
         self.last_t: Optional[float] = None
-        self.grace_s = float(grace_s)      # seconds to hold last position during blinks
+        self.grace_s = float(grace_s)
 
     def reset(self):
         self.sx = None
@@ -90,9 +70,6 @@ class GazeSmoother:
         return self.sx, self.sy
 
 
-# =============================================================================
-# 1-Euro Baseline Filter (Casiez, Roussel, Vogel - ACM CHI 2012)
-# =============================================================================
 class LowPassFilter:
     def __init__(self, alpha: float = 0.5):
         self._alpha = alpha
@@ -161,9 +138,6 @@ class _POINT(ctypes.Structure):
     _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
 
 
-# =============================================================================
-# Real-Time Binocular Gaze Engine
-# =============================================================================
 class BinocularGazeEngine:
     """Coordinates binocular gaze mapping, GazeSmoother, and mouse driving."""
 
@@ -172,39 +146,22 @@ class BinocularGazeEngine:
     VK_F6 = 0x75
     CORNER_PX = 2
 
-    # auto re-centre while using
-    IMPL_WINDOW = 5              # the correction is fitted to the last 5 selections together
-    IMPL_REST_S = 0.6            # where the gaze rested: the 0.6 s before the selection
-    IMPL_SPREAD = 0.25           # scale is fitted only when the selections span >= 25 % of the screen on that axis
-    IMPL_SCALE = (0.85, 1.15)    # scale limits (e.g. sitting ~15 % closer / farther than at calibration)
-    IMPL_MAX_SHIFT = 250.0       # px, same limit as Quick Re-centre
-    # HIDDEN SWITCH (code only, not in the app / settings): False = learn only a SHIFT (same everywhere on the
-    # screen); True = also learn the STRETCH (scale). 2026-11-23: off - the stretch was fitted on the keyboard only
-    # (last 5 clicks) and magnified the error on the far right column (sentences, Speak/Clear); vertical scale sat
-    # at its 0.85 limit in 48 of 135 updates. Set True and restart the tracker to bring the stretch back.
-    IMPL_FIT_SCALE = False
-    IMPL_EASE_S = 0.3            # a new correction is eased in (time constant; ~95 % after 0.9 s), no jump
-    # little nudge per click (2026-11-23, user: "live fine tune with low impact"): each accepted selection moves the
-    # correction only this share of the way towards the fit of the last 5 selections (1.0 = all the way, as before).
-    # One wrong click moves it ~4 % of its error at once (1/5 window x 0.2), at most ~13 % while it stays among the
-    # last 5, then it fades (Backspace cancels it anyway); a steady slip is ~90 % learned after 10 clicks.
-    IMPL_STEP = 0.2
-    # ---- LOCAL mode (2026-11-23, user: "like Level 2 fine-tune, low impact, never saved") ----
-    # HIDDEN SWITCH: "local" = a temporary per-area correction of the CALIBRATION OUTPUT (map stage, before smoothing,
-    # gain and edge reach), learned from the app's button selections; "shift" = the global-shift version above
-    # (IMPL_FIT_SCALE / IMPL_STEP / easing apply only to "shift"). Nothing is ever saved: a new calibration,
-    # fine-tune, re-centre or tracker restart starts from the plain calibration again.
-    # Each screen area (LOCAL_CELL, about one key) keeps ITS OWN last IMPL_WINDOW clicks; per click in an area its
-    # correction moves LOCAL_STEP of the way to the average error of those clicks. Around each learned area the
-    # correction fades out (LOCAL_SIGMA), so fixing Z/Q does not move Y. Live check: if in an area the error WITH
-    # the correction gets bigger than without it (>= 3 clicks), that area is reset and learns again.
-    IMPL_MODE = "local"
-    LOCAL_CELL = (160.0, 135.0)  # screen px per area (12 x 8 areas on 1920 x 1080)
-    LOCAL_STEP = 0.15            # 15 % of the way to the area's last-5 average error per click
-    LOCAL_MIN_CLICKS = 2         # an area starts learning at its 2nd click
-    LOCAL_MAX_PX = 80.0          # largest correction of one area
-    LOCAL_SIGMA = 120.0          # px: full effect on the area, ~60 % one key away, ~0 three keys away
-    LOCAL_BG = 0.05              # far from every learned area the correction fades to nothing
+    # Auto re-centre parameters ("shift" global correction and "local" per-area correction; never persisted).
+    IMPL_WINDOW = 5
+    IMPL_REST_S = 0.6            # pre-selection gaze rest window (s)
+    IMPL_SPREAD = 0.25           # min screen-axis span fraction to fit scale
+    IMPL_SCALE = (0.85, 1.15)
+    IMPL_MAX_SHIFT = 250.0
+    IMPL_FIT_SCALE = False       # disabled: keyboard-only clicks over-amplified far-right column errors
+    IMPL_EASE_S = 0.3
+    IMPL_STEP = 0.2              # low-impact step fraction per selection
+    IMPL_MODE = "local"          # "local" (per-area map-stage correction) or "shift" (global screen-space)
+    LOCAL_CELL = (160.0, 135.0)
+    LOCAL_STEP = 0.15
+    LOCAL_MIN_CLICKS = 2
+    LOCAL_MAX_PX = 80.0
+    LOCAL_SIGMA = 120.0
+    LOCAL_BG = 0.05
 
     MODE_SMOOTHER = "smoother"
     MODE_FILTERED = "filtered"
@@ -226,29 +183,25 @@ class BinocularGazeEngine:
         self.edge_margin = float(m_cfg.get("edge_margin", 0.05))
         self.edge_inner = float(m_cfg.get("edge_inner", 0.35))
 
-        # Core EyeTracker Module smoother
         self.smoother = GazeSmoother(alpha=self.alpha, grace_s=self.grace_ms / 1000.0)
 
-        # Baseline 1-Euro filter
         self.filter_x = OneEuroFilter(min_cutoff=0.85, beta=0.007)
         self.filter_y = OneEuroFilter(min_cutoff=0.85, beta=0.007)
 
         self.mouse_enabled = False
         self.use_filter = (self.mouse_mode != self.MODE_RAW)
 
-        # Auto re-centre while using (fed by the AAC app's button selections, see add_implicit_sample):
-        # screen-space correction per axis around the screen centre: x' = cx + sx*(x - cx) + tx (same for y)
-        self.impl = [1.0, 1.0, 0.0, 0.0]          # sx, sy, tx, ty  (identity = no correction) - the learned target
-        self._impl_shown = [1.0, 1.0, 0.0, 0.0]   # what is applied now: moves towards self.impl (IMPL_EASE_S)
+        # Auto re-centre state (screen-space shift/scale around center, or temporary per-area local field)
+        self.impl = [1.0, 1.0, 0.0, 0.0]
+        self._impl_shown = [1.0, 1.0, 0.0, 0.0]
         self._impl_shown_t = None
         self.impl_count = 0
-        self._impl_cal = None                     # calibration the correction belongs to (new one -> reset)
+        self._impl_cal = None
         self._impl_samples = deque(maxlen=self.IMPL_WINDOW)
-        self._hist = deque(maxlen=600)            # (t, raw_x, raw_y, cursor_x, cursor_y): ~10 s at 60 Hz
-        # LOCAL mode state (temporary, never saved; see IMPL_MODE)
-        self._areas: Dict[Any, Dict[str, Any]] = {}   # area -> last clicks, correction, live check
-        self._local_field: tuple = ()             # (gaze_x, gaze_y, corr_x, corr_y) per learned area, for the worker
-        self._ghist = deque(maxlen=600)           # (t, gaze_x, gaze_y) of the PLAIN calibration (before correction)
+        self._hist = deque(maxlen=600)            # (t, raw_x, raw_y, cursor_x, cursor_y)
+        self._areas: Dict[Any, Dict[str, Any]] = {}
+        self._local_field: tuple = ()
+        self._ghist = deque(maxlen=600)           # (t, gaze_x, gaze_y) before correction
         self.local_count = 0
 
         self._lock = threading.Lock()
@@ -280,7 +233,6 @@ class BinocularGazeEngine:
             "failsafe_tripped": False,
         }
 
-    # ------------------------------------------------------------------ controls
     def _load_selected_calibration(self):
         calibrator = BinocularCalibrator()
         calibrator.load(CALIB_FILE)
@@ -417,7 +369,6 @@ class BinocularGazeEngine:
         with self._lock:
             return dict(self.telemetry)
 
-    # ------------------------------------------------------------------ auto re-centre while using
     def reset_implicit(self, cal=None):
         with self._lock:
             self.impl = [1.0, 1.0, 0.0, 0.0]
@@ -580,7 +531,6 @@ class BinocularGazeEngine:
             self.impl_count += 1
         return {"used": True, "scale": [new[0], new[1]], "shift": [new[2], new[3]]}
 
-    # ------------------------------------------------------------------ helpers
     def _set_cursor(self, user32, x: int, y: int):
         user32.SetCursorPos(int(x), int(y))
 
@@ -590,7 +540,6 @@ class BinocularGazeEngine:
             return int(pt.x), int(pt.y)
         return None
 
-    # ------------------------------------------------------------------ worker
     def _worker(self):
         user32 = ctypes.windll.user32
 
@@ -602,7 +551,6 @@ class BinocularGazeEngine:
         last_frame_t = time.perf_counter()
 
         while self._running:
-            # 1. Global hotkeys (edge-triggered)
             f5 = bool(user32.GetAsyncKeyState(self.VK_F5) & 0x8000)
             f6 = bool(user32.GetAsyncKeyState(self.VK_F6) & 0x8000)
             if f5 and not last_f5:
@@ -611,7 +559,7 @@ class BinocularGazeEngine:
                 self.set_mouse_enabled(False)
             last_f5, last_f6 = f5, f6
 
-            # 2. Physical fail-safe: real mouse dragged into top-left corner
+            # Physical fail-safe: real mouse dragged into top-left corner
             with self._lock:
                 is_mouse_on = self.mouse_enabled
                 space_click_en = self.spacebar_click
@@ -632,7 +580,6 @@ class BinocularGazeEngine:
                             self.telemetry["failsafe_tripped"] = True
                         is_mouse_on = False
 
-            # 3. Wait for a new sample from either camera stream
             smp_l, smp_r = self.controller.get_samples()
             if smp_l.seq == last_seq_l and smp_r.seq == last_seq_r:
                 time.sleep(0.003)
@@ -651,11 +598,10 @@ class BinocularGazeEngine:
             lp, lc = (smp_l.pupil, smp_l.conf) if smp_l.connected else (None, 0.0)
             rp, rc = (smp_r.pupil, smp_r.conf) if smp_r.connected else (None, 0.0)
 
-            # 4. Gaze prediction
             with self._lock:
                 cal = self.calibrator
             raw_pos = filt_pos = target_pos = None
-            plain_xy = None                                   # calibration output before any correction (logging)
+            plain_xy = None
             cur_state = "No Signal" if cal.is_calibrated else "Not Calibrated"
             mode_str = "No Signal" if cal.is_calibrated else "Not Calibrated"
 
@@ -677,22 +623,19 @@ class BinocularGazeEngine:
 
                 if raw_x is not None:
                     plain_xy = (raw_x, raw_y)
-                # 4b. LOCAL auto re-centre: temporary per-area correction of the calibration output (IMPL_MODE)
                 if raw_x is not None and self.IMPL_MODE == "local":
-                    self._ghist.append((now, raw_x, raw_y))        # plain calibration gaze, for learning
+                    self._ghist.append((now, raw_x, raw_y))
                     field = self._local_field
                     if field and cal is self._impl_cal:
                         lcx, lcy = self._local_corr(raw_x, raw_y, field)
                         raw_x, raw_y = raw_x + lcx, raw_y + lcy
                         raw_pos = (int(round(raw_x)), int(round(raw_y)))
 
-                # 5. Cursor Driving Pipeline
                 if cur_mode == self.MODE_SMOOTHER:
                     sx, sy = self.smoother.update(raw_x, raw_y, now=now)
                     if sx is not None and sy is not None:
                         eff_gain = cur_gain * (cur_dpi / 96.0)
                         if abs(eff_gain - 1.0) < 0.005:
-                            # 1:1 True Calibration Mapping (Zero displacement distortion)
                             mx = float(sx)
                             my = float(sy)
                         else:
@@ -716,7 +659,6 @@ class BinocularGazeEngine:
                         cur_state = "No Signal"
 
                 elif cur_mode == self.MODE_FILTERED:
-                    # 1-Euro Filter
                     if raw_pos is not None:
                         if now - last_signal_t > 0.35:
                             self.filter_x.reset()
@@ -742,7 +684,6 @@ class BinocularGazeEngine:
                         cur_state = "No Signal"
 
                 else:
-                    # RAW Direct
                     if raw_pos is not None:
                         rx, ry = float(raw_pos[0]), float(raw_pos[1])
                         eff_gain = cur_gain * (cur_dpi / 96.0)
@@ -761,13 +702,10 @@ class BinocularGazeEngine:
                     filt_pos = target_pos
                     cur_state = "Raw Direct" if raw_pos is not None else "No Signal"
 
-            # 5b. Auto re-centre correction on the FINAL cursor position (after smoothing, gain and edge reach),
-            #     identity unless the app taught it; history = (cursor before, cursor after) for the next fit
+            # Eased post-pipeline shift/scale correction; fit uses uncorrected history.
             if cal.is_calibrated and target_pos is not None:
                 if cal is not self._impl_cal:
                     self.reset_implicit(cal)
-                # ease the applied correction towards the learned one (the fit uses the uncorrected gaze, so
-                # easing only changes how the cursor moves, not what is learned)
                 tgt_impl = self.impl
                 shown = self._impl_shown
                 if self._impl_shown_t is None:
@@ -787,12 +725,10 @@ class BinocularGazeEngine:
                 with self._lock:
                     self._hist.append((now, bx, by, ax_, ay_))
 
-            # 6. Drive System Cursor
             if is_mouse_on and target_pos is not None:
                 self._set_cursor(user32, target_pos[0], target_pos[1])
                 last_set_pos = target_pos
 
-            # 7. Spacebar Click (Exact match to Eye Tracking Module)
             if space_click_en and is_mouse_on and target_pos is not None:
                 space_down = bool(user32.GetAsyncKeyState(self.VK_SPACE) & 0x8000)
                 if space_down and not last_space:

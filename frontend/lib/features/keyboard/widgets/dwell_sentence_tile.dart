@@ -8,7 +8,7 @@ class DwellSentenceTile extends StatelessWidget {
   final String text;
   final VoidCallback onTap;
   final bool isAiPrediction;
-  final String? logId; // benchmark log id (e.g. sentence:0, preset:2)
+  final String? logId;
   final String logKind;
 
   const DwellSentenceTile({
