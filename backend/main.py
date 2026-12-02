@@ -60,6 +60,7 @@ class TextRequest(BaseModel):
 
 class ProfileRequest(BaseModel):
     name: str
+    fresh: bool = False      # Benchmark profile: reset to its starting state
 
 class SpacebarRequest(BaseModel):
     text: str
@@ -175,7 +176,7 @@ def set_profile(req: ProfileRequest):
         raise HTTPException(status_code=503, detail="Backend not initialized.")
     with backend_lock, fast_ai_lock, fast_lock:
         try:
-            return backend.set_profile(req.name)
+            return backend.set_profile(req.name, fresh=req.fresh)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
 

@@ -15,6 +15,8 @@ import 'features/keyboard/keyboard_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'features/dashboard/dashboard_screen.dart';
 import 'features/tracking/tracking_screen.dart';
+import 'features/benchmark/benchmark_screen.dart';
+import 'features/benchmark/benchmark_session.dart';
 
 class SynapTalkApp extends StatefulWidget {
   const SynapTalkApp({super.key});
@@ -36,6 +38,7 @@ class _SynapTalkAppState extends State<SynapTalkApp> {
       GoRoute(path: '/settings', builder: (_, __) => const SettingsScreen()),
       GoRoute(path: '/dashboard', builder: (_, __) => const DashboardScreen()),
       GoRoute(path: '/tracking', builder: (_, __) => const TrackingScreen()),
+      GoRoute(path: '/benchmark', builder: (_, __) => const BenchmarkScreen()),
     ],
   );
 
@@ -43,6 +46,7 @@ class _SynapTalkAppState extends State<SynapTalkApp> {
   void initState() {
     super.initState();
     _loadPrefs();
+    BenchmarkSession.instance.router = _router;
     // background programs: AI backend + eye tracker (stopped again in onExitRequested)
     unawaited(SystemProcesses.instance.startAll());
     TrackerClient.instance.start();
@@ -55,6 +59,7 @@ class _SynapTalkAppState extends State<SynapTalkApp> {
         _updateSpacebarOwner();
       },
       onExitRequested: () async {
+        await BenchmarkSession.instance.end(early: true); // app closed mid-session: files closed, settings restored
         await SystemProcesses.instance.stopAll();
         return AppExitResponse.exit;
       },

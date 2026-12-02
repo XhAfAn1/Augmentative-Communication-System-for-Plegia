@@ -8,12 +8,16 @@ class DwellSentenceTile extends StatelessWidget {
   final String text;
   final VoidCallback onTap;
   final bool isAiPrediction;
+  final String? logId; // benchmark log id (e.g. sentence:0, preset:2)
+  final String logKind;
 
   const DwellSentenceTile({
     super.key,
     required this.text,
     required this.onTap,
     this.isAiPrediction = false,
+    this.logId,
+    this.logKind = 'sentence',
   });
 
   @override
@@ -22,6 +26,9 @@ class DwellSentenceTile extends StatelessWidget {
       onTap: onTap,
       dwellColor: isAiPrediction ? AppColors.accentCyan : AppColors.dwellRing,
       borderRadius: 4.0,
+      logId: logId,
+      logKind: logKind,
+      logLabel: text,
       builder: (hovering, dwellCtrl) {
         return AnimatedContainer(
           duration: const Duration(milliseconds: 120),

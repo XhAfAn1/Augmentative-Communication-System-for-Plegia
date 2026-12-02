@@ -43,6 +43,43 @@ class WinNative {
     }
   }
 
+  static int Function(Pointer<Utf16>, Pointer<Utf16>)? _findWindow;
+  static int Function(int, Pointer<Int32>)? _clientToScreen;
+  static Pointer<Utf16>? _title;
+  static (int, int)? _origin;
+  static int _originAt = -100000;
+
+  /// Screen position (physical px) of this app's window content, so positions inside the app can be logged in the
+  /// same screen pixels as the gaze (benchmark sessions). Same lookup as the tracker's Level 2 (window title
+  /// "AAC System"). Cached for 1 s; (0, 0) if not found.
+  static (int, int) clientOrigin() {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (_origin != null && now - _originAt < 1000) return _origin!;
+    var o = (0, 0);
+    final u = _u32;
+    if (u != null) {
+      try {
+        _findWindow ??= u.lookupFunction<IntPtr Function(Pointer<Utf16>, Pointer<Utf16>),
+            int Function(Pointer<Utf16>, Pointer<Utf16>)>('FindWindowW');
+        _clientToScreen ??=
+            u.lookupFunction<Int32 Function(IntPtr, Pointer<Int32>), int Function(int, Pointer<Int32>)>('ClientToScreen');
+        _title ??= 'AAC System'.toNativeUtf16(); // kept for the life of the app
+        final hwnd = _findWindow!(nullptr, _title!);
+        if (hwnd != 0) {
+          final pt = calloc<Int32>(2);
+          try {
+            if (_clientToScreen!(hwnd, pt) != 0) o = (pt[0], pt[1]);
+          } finally {
+            calloc.free(pt);
+          }
+        }
+      } catch (_) {}
+    }
+    _origin = o;
+    _originAt = now;
+    return o;
+  }
+
   /// Windows only lets the app in front hand the foreground to another program. Called right before asking the
   /// tracker to open a calibration / Eye View window, so that window gets the keyboard (ESC, Enter, Space).
   static void allowOtherAppToFront() {

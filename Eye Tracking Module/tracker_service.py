@@ -30,6 +30,7 @@ API (JSON in/out; every reply has "ok"):
        /calibration/chart/open    /eyeview/open    /eyeview/close        /shutdown
   POST /emg/enabled {enabled}  (EMG muscle sensor: a squeeze presses Space, emg_sensor.py)
        /emgview/open    /emgview/close
+  POST /benchmark/start {dir, app_time}   /benchmark/stop   (benchmark session logging, session_logger.py)
 """
 
 import os
@@ -107,6 +108,8 @@ class TrackerService:
                              on_long=self.engine.toggle_mouse)
         self.emg.start()                              # opens the port only while EMG click is on / EMG View open
         self.emg_win = None
+        from session_logger import SessionLogger
+        self.session = SessionLogger(self.controller, self.engine, self.emg, activity=lambda: self.activity)
         self.jobs: "queue.Queue[Callable[[], None]]" = queue.Queue()
         self.activity: Optional[str] = None           # "calibration" | "finetune" | "recentre" | "position" while an overlay runs
         self.overlay = None
@@ -207,6 +210,7 @@ class TrackerService:
             "eye_view_open": self.eye_win is not None,
             "emg": self.emg.status(),
             "emg_view_open": self.emg_win is not None,
+            "benchmark": self.session.info(),
             "event": {"seq": self.event_seq, "message": self.event_msg},
         }
 
@@ -484,6 +488,18 @@ class TrackerService:
         self.emg_win = None
         return {"ok": True}
 
+    # ------------------------------------------------------------------ benchmark session
+    def cmd_benchmark_start(self, folder: str, app_time=None):
+        if not folder:
+            raise ApiError(400, "dir missing")
+        r = self.session.start(os.path.abspath(folder), app_time)
+        self.engine.session_log = self.session
+        return r
+
+    def cmd_benchmark_stop(self):
+        self.engine.session_log = None
+        return self.session.stop()
+
     # ------------------------------------------------------------------ shutdown
     def shutdown(self):
         """Tk thread: stop the mouse, close windows, release the cameras, end the main loop."""
@@ -491,6 +507,11 @@ class TrackerService:
             return
         self.stopping = True
         print("[TrackerService] shutting down", flush=True)
+        try:
+            self.engine.session_log = None
+            self.session.stop()                        # closes the session files (app crashed mid-session)
+        except Exception:
+            pass
         try:
             self.engine.stop()
         except Exception:
@@ -550,6 +571,8 @@ def make_handler(svc: TrackerService):
             "emg/enabled": lambda: svc.cmd_emg_enabled(bool(b.get("enabled", False))),
             "emgview/open": svc.cmd_emgview_open,
             "emgview/close": svc.cmd_emgview_close,
+            "benchmark/start": lambda: svc.cmd_benchmark_start(str(b.get("dir", "")), b.get("app_time")),
+            "benchmark/stop": svc.cmd_benchmark_stop,
         }
         key = "/".join(parts)
         if key in simple:

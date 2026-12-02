@@ -6,6 +6,7 @@ import '../../core/widgets/dwell_wrapper.dart';
 import '../../core/services/win_native.dart';
 import '../../core/services/gaze_offset_learner.dart';
 import '../../core/services/gaze_targets.dart';
+import '../../core/services/benchmark_log.dart';
 
 /// Increment this to instantly fire whatever key the cursor is currently over.
 /// Driven by the Spacebar listener in keyboard_screen.dart.
@@ -81,9 +82,11 @@ class GazeKeyboard extends StatelessWidget {
 
   Widget _letterKey(String l) {
     final display = isUpperCase ? l.toUpperCase() : l.toLowerCase();
+    final id = switch (l) { ', ' => 'key:comma', '. ' => 'key:period', _ => 'key:${l.toLowerCase()}' };
     final key = KeyboardKey(
       label: l,
       displayLabel: display,
+      logId: id,
       onPressed: () => addChar(display),
       spacebarNotifier: spacebarNotifier ?? spacebarTrigger,
     );
@@ -146,6 +149,7 @@ class GazeKeyboard extends StatelessWidget {
         KeyboardKey(
           label: 'bs',
           keyType: KeyType.backspace,
+          logId: 'key:backspace',
           fixedWidth: 200,
           bgColor: AppColors.keyBgSpecial,
           onPressed: backspace,
@@ -159,6 +163,7 @@ class GazeKeyboard extends StatelessWidget {
               label: 'space',
               displayLabel: 'Space',
               keyType: KeyType.space,
+              logId: 'key:space',
               onPressed: addSpace,
               spacebarNotifier: spacebarNotifier ?? spacebarTrigger,
             ),
@@ -169,6 +174,7 @@ class GazeKeyboard extends StatelessWidget {
           label: 'Delete',
           displayLabel: 'Delete',
           keyType: KeyType.delete,
+          logId: 'key:delete',
           fixedWidth: 200,
           bgColor: AppColors.keyBgSpecial,
           fgColor: AppColors.keyTextSpecial,
@@ -195,6 +201,7 @@ class KeyboardKey extends StatefulWidget {
   final Color? fgColor;
   final bool dwellEnabled;
   final ValueNotifier<int>? spacebarNotifier;
+  final String? logId; // benchmark sessions: id in events.jsonl (null = not logged)
 
   const KeyboardKey({
     super.key,
@@ -207,6 +214,7 @@ class KeyboardKey extends StatefulWidget {
     this.fgColor,
     this.dwellEnabled = true,
     this.spacebarNotifier,
+    this.logId,
   });
 
   @override
@@ -219,6 +227,7 @@ class _KeyboardKeyState extends State<KeyboardKey>
   bool _hovering = false;
   final HoverTrail _trail = HoverTrail(); // where the cursor rested (Auto re-centre)
   bool _pressed = false;
+  Offset? _lastPos; // last cursor position over this key (benchmark log)
 
   @override
   void initState() {
@@ -240,7 +249,7 @@ class _KeyboardKeyState extends State<KeyboardKey>
     if (_hovering) {
       _dwellCtrl.reset();
       _learn();
-      _triggerPress();
+      _triggerPress('space');
     }
   }
 
@@ -263,13 +272,26 @@ class _KeyboardKeyState extends State<KeyboardKey>
 
   void _onDwellFired() {
     _learn();
-    _triggerPress();
+    _triggerPress('dwell');
     _dwellCtrl.reset();
   }
 
-  void _triggerPress() {
+  String get _kind => switch (widget.keyType) {
+        KeyType.space => 'space',
+        KeyType.backspace => 'backspace',
+        KeyType.delete => 'delete_word',
+        _ => 'letter',
+      };
+
+  void _triggerPress(String source) {
     selectionFeedback();
-    widget.onPressed?.call();
+    final id = widget.logId;
+    if (id == null) {
+      widget.onPressed?.call();
+    } else {
+      BenchmarkLog.instance.select(context, id, _kind, widget.displayLabel ?? widget.label, source, _lastPos,
+          () => widget.onPressed?.call());
+    }
     setState(() => _pressed = true);
     Future.delayed(const Duration(milliseconds: 120), () {
       if (mounted) setState(() => _pressed = false);
@@ -295,27 +317,33 @@ class _KeyboardKeyState extends State<KeyboardKey>
 
   @override
   Widget build(BuildContext context) {
-    return MouseRegion(
+    final body = MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (e) {
         if (!widget.dwellEnabled) return;
         _trail
           ..clear()
           ..add(e.position);
+        _lastPos = e.position;
+        if (widget.logId != null) BenchmarkLog.instance.hover(context, widget.logId!, true, e.position);
         setState(() => _hovering = true);
         if (flutterDwellEnabled.value) {
           _dwellCtrl.forward();
         }
       },
-      onHover: (e) => _trail.add(e.position),
-      onExit: (_) {
+      onHover: (e) {
+        _trail.add(e.position);
+        _lastPos = e.position;
+      },
+      onExit: (e) {
+        if (widget.logId != null && _hovering) BenchmarkLog.instance.hover(context, widget.logId!, false, e.position);
         setState(() => _hovering = false);
         _dwellCtrl.reset();
       },
       child: GestureDetector(
         onTap: () {
           _dwellCtrl.reset();
-          _triggerPress();
+          _triggerPress('mouse');
         },
         child: AnimatedBuilder(
           animation: _dwellCtrl,
@@ -374,6 +402,9 @@ class _KeyboardKeyState extends State<KeyboardKey>
         ),
       ),
     );
+    final id = widget.logId;
+    if (id == null) return body;
+    return BenchmarkHighlight(id: id, radius: AppConstants.keyRadius, child: body);
   }
 
   Widget _label() {

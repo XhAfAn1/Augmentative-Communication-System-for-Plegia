@@ -9,6 +9,8 @@ class DwellWordChip extends StatelessWidget {
   final VoidCallback onTap;
   final bool isPrediction;
   final bool isTopPick;
+  final String? logId; // benchmark log id (e.g. word:0)
+  final String logKind;
 
   const DwellWordChip({
     super.key,
@@ -16,6 +18,8 @@ class DwellWordChip extends StatelessWidget {
     required this.onTap,
     this.isPrediction = false,
     this.isTopPick = false,
+    this.logId,
+    this.logKind = 'word',
   });
 
   @override
@@ -26,6 +30,9 @@ class DwellWordChip extends StatelessWidget {
       onTap: onTap,
       dwellColor: hl ? AppColors.accentCyan : AppColors.dwellRing,
       borderRadius: 8.0,
+      logId: logId,
+      logKind: logKind,
+      logLabel: label,
       builder: (hovering, dwellCtrl) {
         return AnimatedContainer(
           duration: const Duration(milliseconds: 120),

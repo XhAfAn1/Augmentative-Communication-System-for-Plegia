@@ -128,7 +128,11 @@ class PersonalizationEngine(BaseNgramEngine):
 _HERE = os.path.dirname(os.path.abspath(__file__))
 PROFILES_DIR = os.environ.get("AAC_PROFILES_DIR") or os.path.join(_HERE, "profiles")
 DEFAULT_PROFILES = ["Test", "Patient"]
-SEED_FILES = {"Patient": os.path.join(_HERE, "seed_phrases_patient.txt")}   # read once, when the profile is created
+SEED_FILES = {"Patient": os.path.join(_HERE, "seed_phrases_patient.txt"),   # read once, when the profile is created
+              "Benchmark": os.path.join(_HERE, "seed_phrases_patient.txt")}
+# Benchmark sessions (app Settings > Benchmark): same start as a new Patient profile, reset at every session start,
+# so one participant's sentences are never offered to the next. Not listed in Settings.
+HIDDEN_PROFILES = ["Benchmark"]
 
 
 class UserProfile:
@@ -349,16 +353,20 @@ class HybridKeyboardBackend:
         names = list(DEFAULT_PROFILES)
         try:
             names += sorted(d for d in os.listdir(PROFILES_DIR)
-                            if os.path.isdir(os.path.join(PROFILES_DIR, d)) and d not in names)
+                            if os.path.isdir(os.path.join(PROFILES_DIR, d)) and d not in names
+                            and d not in HIDDEN_PROFILES)
         except Exception:
             pass
         return names
 
-    def set_profile(self, name: str):
-        """Switches the learning to this profile (created on first use; Patient is seeded from its phrase list)."""
-        if name not in self.list_profiles():
+    def set_profile(self, name: str, fresh: bool = False):
+        """Switches the learning to this profile (created on first use; Patient is seeded from its phrase list).
+        fresh=True (hidden Benchmark profile only): forget its learning and start again from the seed."""
+        if name not in self.list_profiles() and name not in HIDDEN_PROFILES:
             raise ValueError(f"unknown profile {name!r}")
         prof = UserProfile(name)
+        if fresh and name in HIDDEN_PROFILES and prof.exists():
+            os.remove(prof.path)
         if prof.exists():
             prof.load()
         else:

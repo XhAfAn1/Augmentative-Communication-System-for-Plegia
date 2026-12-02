@@ -92,6 +92,7 @@ DEFAULTS = {
     "emg_baseline": True,              # follow the resting level slowly
     "emg_long_enabled": False,         # long squeeze = gaze mouse on/off (normal click then fires at the end)
     "emg_long_ms": 1000,
+    "emg_record": False,               # save every value to recordings/<stamp>_emg/ (emg_sensor.py)
 }
 
 SQUEEZE_MIN, SQUEEZE_MAX = 40, 160

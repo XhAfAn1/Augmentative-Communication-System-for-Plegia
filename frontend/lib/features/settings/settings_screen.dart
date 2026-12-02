@@ -1,4 +1,4 @@
-import 'dart:async' show TimeoutException;
+import 'dart:async' show TimeoutException, Timer;
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/tts_service.dart';
 import '../../core/services/tracker_client.dart';
+import '../../core/services/system_processes.dart';
 import '../../core/widgets/dwell_wrapper.dart' show dwellDurationMs;
 import '../../core/widgets/ui_kit.dart';
 import '../tracking/emg_card.dart';
@@ -81,32 +82,83 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String? _profile;
   List<String> _profiles = const [];
   int _profilePhrases = 0;
+  bool _profileLoading = false;
+  Timer? _profileRetry;
+  bool _backendWasUp = false;
 
+  /// GET (switchTo == null) or switch the profile. The backend answers only after its models have loaded, and on
+  /// the CPU a running sentence prediction can delay the answer, so a failed GET is tried again (every 3 s while
+  /// the backend is up) instead of leaving the card on 'not running' until Settings is reopened.
   Future<void> _loadProfile([String? switchTo]) async {
+    if (switchTo == null && _profileLoading) return;
+    _profileLoading = true;
+    _profileRetry?.cancel();
+    var ok = false;
     try {
       final uri = Uri.parse('http://127.0.0.1:8000/api/profile');
       final r = switchTo == null
-          ? await http.get(uri).timeout(const Duration(seconds: 3))
+          ? await http.get(uri).timeout(const Duration(seconds: 8))
           : await http
               .post(uri, headers: {'Content-Type': 'application/json'}, body: jsonEncode({'name': switchTo}))
               .timeout(const Duration(seconds: 10));
-      if (r.statusCode != 200) return;
-      final d = jsonDecode(r.body) as Map<String, dynamic>;
-      if (!mounted) return;
-      setState(() {
-        _profile = d['active']?.toString();
-        _profiles = ((d['profiles'] as List?) ?? const []).map((e) => e.toString()).toList();
-        _profilePhrases = (d['phrases'] as num?)?.toInt() ?? 0;
+      if (r.statusCode == 200 && mounted) {
+        final d = jsonDecode(r.body) as Map<String, dynamic>;
+        setState(() {
+          _profile = d['active']?.toString();
+          _profiles = ((d['profiles'] as List?) ?? const []).map((e) => e.toString()).toList();
+          _profilePhrases = (d['phrases'] as num?)?.toInt() ?? 0;
+        });
+        ok = true;
+      }
+    } catch (_) {
+    } finally {
+      _profileLoading = false;
+    }
+    if (!ok && mounted && _profile == null && SystemProcesses.instance.backend.up) {
+      _profileRetry = Timer(const Duration(seconds: 3), () {
+        if (mounted && _profile == null) _loadProfile();
       });
-    } catch (_) {}
+    }
+  }
+
+  /// Follows the backend's real state (started / restarted by the app): the profile is fetched as soon as the
+  /// backend is up, and cleared while it is restarting.
+  void _onBackendState() {
+    if (!mounted) return;
+    final up = SystemProcesses.instance.backend.up;
+    if (up && !_backendWasUp) {
+      _loadProfile();
+    } else if (!up && _backendWasUp) {
+      _profileRetry?.cancel();
+      setState(() => _profile = null);
+    } else {
+      setState(() {}); // starting / failed text in the profile card
+    }
+    _backendWasUp = up;
+  }
+
+  String get _backendDownText {
+    final b = SystemProcesses.instance.backend;
+    if (b.state == ServiceState.starting) return 'AI backend starting… (loading the AI models)';
+    if (b.up) return 'Connecting to the AI backend…';
+    return 'AI backend not running';
   }
 
   @override
   void initState() {
     super.initState();
+    _backendWasUp = SystemProcesses.instance.backend.up;
+    SystemProcesses.instance.addListener(_onBackendState);
     _loadProfile();
     _loadGpuSettings();
     _loadTtsSettings();
+  }
+
+  @override
+  void dispose() {
+    SystemProcesses.instance.removeListener(_onBackendState);
+    _profileRetry?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadTtsSettings() async {
@@ -382,7 +434,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               title: Text('Profile', style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
               subtitle: Text(
                   _profile == null
-                      ? 'AI backend not running'
+                      ? _backendDownText
                       : 'Predictions learn from and use only this profile ($_profilePhrases saved sentences). '
                           'Use Test for trying things out, Patient for real use.',
                   style: GoogleFonts.inter(fontSize: 12)),
@@ -670,6 +722,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
               ),
+            ),
+          ]),
+          const SectionHeader('Evaluation'),
+          SettingCard(children: [
+            ListTile(
+              leading: const Icon(Icons.assignment_outlined, color: AppColors.primaryBlue),
+              title: Text('Benchmark session', style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
+              subtitle: Text('Guided test for a participant (gaze + EMG): calibration, accuracy, typing, questionnaires. '
+                  'Saved under sessions/<participant ID>.', style: GoogleFonts.inter(fontSize: 12)),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push('/benchmark'),
             ),
           ]),
           const SectionHeader('About AAC System'),

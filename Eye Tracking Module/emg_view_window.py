@@ -43,7 +43,7 @@ class EmgViewWindow(tk.Toplevel):
     def __init__(self, master, controller, sensor, on_close_callback=None):
         super().__init__(master)
         self.controller, self.sensor, self.on_close_callback = controller, sensor, on_close_callback
-        self.title("EMG View — Muscle Sensor Click")
+        self.title("EMG View - Muscle Sensor Click")
         self.configure(bg=BG_MAIN)
         self.resizable(True, False)
         self._active = True
@@ -59,6 +59,7 @@ class EmgViewWindow(tk.Toplevel):
         self.enabled_var = tk.BooleanVar(value=bool(g("emg_enabled")))
         self.baseline_var = tk.BooleanVar(value=bool(g("emg_baseline")))
         self.long_var = tk.BooleanVar(value=bool(g("emg_long_enabled")))
+        self.record_var = tk.BooleanVar(value=bool(g("emg_record")))
         port = str(g("emg_port") or "auto")
         self.port_var = tk.StringVar(value="Auto" if port.lower() == "auto" else port)
         sensor.add_viewer()                       # the port opens while this window is open (test mode)
@@ -80,13 +81,13 @@ class EmgViewWindow(tk.Toplevel):
         card.pack(fill="x", padx=P, pady=(P, 10))
         top = tk.Frame(card.inner, bg=BG_SURFACE)
         top.pack(fill="x")
-        self.value_lbl = tk.Label(top, text="—", font=("Segoe UI", 30, "bold"), fg=TEXT_MAIN, bg=BG_SURFACE,
+        self.value_lbl = tk.Label(top, text="n/a", font=("Segoe UI", 30, "bold"), fg=TEXT_MAIN, bg=BG_SURFACE,
                                   width=5, anchor="w")
         self.value_lbl.pack(side="left")
         col = tk.Frame(top, bg=BG_SURFACE)
         col.pack(side="left", padx=(4, 0))
         tk.Label(col, text="Live value", font=FONT_SM, fg=TEXT_MUTED, bg=BG_SURFACE).pack(anchor="w")
-        self.effort_lbl = tk.Label(col, text="Effort —", font=FONT_UI_B, fg=CYAN, bg=BG_SURFACE)
+        self.effort_lbl = tk.Label(col, text="Effort n/a", font=FONT_UI_B, fg=CYAN, bg=BG_SURFACE)
         self.effort_lbl.pack(anchor="w")
         self.click_pill = RoundButton(top, "Click", None, bg=BTN_BG, fg=TEXT_MUTED, hover=BTN_BG, font=FONT_BTN,
                                       radius=14, padx=16, pady=6)
@@ -117,6 +118,11 @@ class EmgViewWindow(tk.Toplevel):
         self.port_dd = Dropdown(bar, self.port_var, ["Auto"] + serial_ports(), command=self._on_port, width=110,
                                 font=FONT_UI, pady=5)
         self.port_dd.pack(side="left")
+        labeled_switch(bar, "Save data", self.record_var,
+                       lambda: self._save(emg_record=bool(self.record_var.get())),
+                       fg=TEXT_MAIN, font=FONT_UI).pack(side="left", padx=(28, 0))
+        self.rec_lbl = tk.Label(bar, text="", font=FONT_SM, fg=TEXT_MUTED, bg=BG_MAIN)
+        self.rec_lbl.pack(side="left", padx=(8, 0))
         self.cal_btn = RoundButton(bar, "Auto-calibrate", self._on_calibrate, bg=BTN_BG, fg=TEXT_MAIN,
                                    hover=BTN_HOVER, font=FONT_BTN, radius=10, padx=14, pady=6)
         self.cal_btn.pack(side="right")
@@ -273,8 +279,8 @@ class EmgViewWindow(tk.Toplevel):
             s = self.sensor
             self._draw_graph()
             if self._tick % 3 == 0:                    # numbers 10x per second (readable)
-                self.value_lbl.config(text="—" if s.raw is None or s.conn != "connected" else f"{s.raw:.0f}")
-                self.effort_lbl.config(text="Effort —" if s.conn != "connected" else f"Effort {s.env:.0f}")
+                self.value_lbl.config(text="n/a" if s.raw is None or s.conn != "connected" else f"{s.raw:.0f}")
+                self.effort_lbl.config(text="Effort n/a" if s.conn != "connected" else f"Effort {s.env:.0f}")
                 kind = ("ok" if s.conn == "connected" and not s.guard else
                         "off" if s.conn == "off" else
                         "bad" if s.conn in ("busy", "no_pyserial") else "warn")
@@ -282,6 +288,12 @@ class EmgViewWindow(tk.Toplevel):
                 self.status_pill.set_style(text=s.text(), bg=bg, fg=fg, hover=bg)
                 self._update_hint()
                 self._update_calibration()
+                rec = bool(self.controller.cfg.get("emg_record", False))
+                if bool(self.record_var.get()) != rec:
+                    self.record_var.set(rec)
+                saving = rec and s._rec is not None
+                self.rec_lbl.config(text=f"Saving  {s.rec_bytes / 1e6:.1f} MB" if saving else "",
+                                    fg=RED if saving else TEXT_MUTED)
             # click indicator: green for 300 ms after a click / long squeeze
             age = self._now - s.last_click_t
             lit = age < 0.3

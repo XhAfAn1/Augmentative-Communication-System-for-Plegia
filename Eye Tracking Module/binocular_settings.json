@@ -19,7 +19,7 @@
   "boundary_right_squeeze_h": 130,
   "boundary_right_squeeze_v": 92,
   "mouse_mode": "smoother",
-  "mouse_alpha": 0.06,
+  "mouse_alpha": 0.08,
   "mouse_gain": 1.0,
   "mouse_dpi": 96.0,
   "mouse_grace_ms": 240,
@@ -33,7 +33,7 @@
   "pupil_smoothing": 4.0,
   "eye_left_enabled": true,
   "eye_right_enabled": true,
-  "emg_enabled": false,
+  "emg_enabled": true,
   "emg_port": "COM3",
   "emg_baud": 115200,
   "emg_threshold": 120,
@@ -44,5 +44,6 @@
   "emg_lockout_ms": 300,
   "emg_baseline": true,
   "emg_long_enabled": false,
-  "emg_long_ms": 1000
+  "emg_long_ms": 1000,
+  "emg_record": false
 }

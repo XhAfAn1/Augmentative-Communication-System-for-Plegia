@@ -1,7 +1,9 @@
-# Eye Tracking Module — Requirements
-# Install with: pip install -r requirements.txt
+# Eye Tracking Module - requirements (the versions that work on the development PC, 2026-11-27)
+# setup_new_pc.bat installs these into "Eye Tracking Module\venv" (the tracker's own Python, not the global one).
+# By hand:  venv\Scripts\python.exe -m pip install -r requirements.txt
 
-numpy>=2.1
-opencv-python>=4.8
-Pillow>=10.0
-matplotlib>=3.9
+numpy==2.4.3
+opencv-python==5.0.0.93
+Pillow==12.3.0
+matplotlib==3.10.8
+pyserial==3.5          # EMG sensor (Arduino on a COM port)

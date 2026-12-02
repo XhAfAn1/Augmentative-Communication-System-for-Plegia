@@ -216,6 +216,7 @@ class DwellActionButton extends StatelessWidget {
   final Color color;
   final VoidCallback? onTap; // null = disabled
   final double height;
+  final String? logId; // benchmark log id (e.g. next, retry, done)
   const DwellActionButton({
     super.key,
     required this.label,
@@ -224,6 +225,7 @@ class DwellActionButton extends StatelessWidget {
     required this.onTap,
     this.sublabel,
     this.height = 84,
+    this.logId,
   });
 
   @override
@@ -255,6 +257,12 @@ class DwellActionButton extends StatelessWidget {
           ]),
         );
     if (!enabled) return body(false);
-    return DwellWrapper(onTap: onTap!, dwellColor: color, borderRadius: 10, builder: (hovering, _) => body(hovering));
+    return DwellWrapper(
+        onTap: onTap!,
+        dwellColor: color,
+        borderRadius: 10,
+        logId: logId,
+        logLabel: label,
+        builder: (hovering, _) => body(hovering));
   }
 }

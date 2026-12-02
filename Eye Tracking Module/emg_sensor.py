@@ -29,6 +29,8 @@ Select on). With "EMG click" off (test mode) clicks are only shown in the EMG Vi
 The port is open only while EMG click is on or the EMG View is open (otherwise the Arduino IDE can use it).
 """
 
+import os
+import json
 import time
 import ctypes
 import threading
@@ -67,7 +69,16 @@ DEFAULTS = {
     "emg_threshold": 150, "emg_release": 70, "emg_rest": 40,
     "emg_smooth_ms": 150, "emg_hold_ms": 50, "emg_lockout_ms": 300,
     "emg_baseline": True, "emg_long_enabled": False, "emg_long_ms": 1000,
+    "emg_record": False,
 }
+
+# "Save data": every value goes to recordings/<YYYYMMDD_HHMMSS>_emg/ (same folder as the eye recordings)
+#   emg.csv    t (wall clock, same clock as the calibration events.csv), raw, effort, threshold, release,
+#              state (idle/active/holding/wait/cal), event (click/long/ignored), guard
+#   meta.json  port, settings at the start, start/stop time, number of values
+# ~35 bytes per value at 100 values/s = ~3.5 KB/s = ~12 MB per hour. One folder per connection.
+REC_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "recordings")
+REC_FLUSH_S = 1.0
 
 IDLE, ACTIVE, HOLDING, WAIT = "idle", "active", "holding", "wait"
 
@@ -86,8 +97,8 @@ def serial_ports() -> List[str]:
     return sorted((p.device for p in list_ports.comports()), key=lambda d: (len(d), d))
 
 
-def _auto_candidates() -> List[str]:
-    """Arduino-like ports first, then the rest."""
+def _auto_candidates(arduino_only: bool = False) -> List[str]:
+    """Arduino-like ports first, then the rest (arduino_only: only the Arduino-like ones)."""
     if list_ports is None:
         return []
     good, other = [], []
@@ -95,7 +106,7 @@ def _auto_candidates() -> List[str]:
         text = f"{p.description} {p.manufacturer or ''} {p.hwid}".lower()
         (good if (p.vid in KNOWN_VID or any(k in text for k in KNOWN_NAMES)) else other).append(p.device)
     key = lambda d: (len(d), d)
-    return sorted(good, key=key) + sorted(other, key=key)
+    return sorted(good, key=key) + ([] if arduino_only else sorted(other, key=key))
 
 
 def _pct(vals: List[float], q: float) -> float:
@@ -119,6 +130,16 @@ class EmgSensor:
         self.port = ""
         self._opened_t = 0.0
         self._last_data = 0.0
+        self._rec = None             # open emg.csv while "Save data" is on (or a benchmark session runs)
+        self._rec_target = None      # session folder the open file belongs to (None = recordings/<stamp>_emg)
+        self._rec_dir = ""
+        self.session_dir = None      # set by session_logger while a benchmark session runs
+        self.event_hook = None       # session_logger.input_event: every click / long / ignored, wall-clock time
+        self.rec_name = ""
+        self.rec_rows = 0
+        self.rec_bytes = 0
+        self._rec_meta: Dict[str, Any] = {}
+        self._rec_flush_t = 0.0
         self.reset_signal()
 
     # ------------------------------------------------------------------ settings
@@ -217,6 +238,20 @@ class EmgSensor:
                 elif fire == "long":
                     self.longs += 1
                     self.last_click_t = t
+            row = (t, raw, env, thr, rel, "cal" if self._cal is not None else self.state, fire or "", self.guard)
+        sd = self.session_dir                       # benchmark session: always saved, into the session folder
+        if sd or bool(self._get("emg_record")):
+            if self._rec is not None and self._rec_target != sd:
+                self._rec_close()                       # session started / ended: switch files
+            self._rec_write(row, sd)
+        elif self._rec is not None:
+            self._rec_close()
+        hook = self.event_hook
+        if fire and hook is not None:
+            try:
+                hook(f"emg_{fire}", time.time() - (time.perf_counter() - t))
+            except Exception:
+                pass
         if fire in ("click", "long") and bool(self._get("emg_enabled")):       # outside the lock
             try:
                 if fire == "click":
@@ -298,6 +333,65 @@ class EmgSensor:
         if self._high_since is not None and t - self._high_since >= GUARD_HIGH_S:
             return "stays high"
         return ""
+
+    # ------------------------------------------------------------------ save data (serial thread only)
+    def _rec_open(self, t, session_dir=None):
+        if session_dir:                                    # benchmark: <session>/emg.csv (appended on reconnect)
+            d, name = session_dir, os.path.basename(os.path.normpath(session_dir))
+        else:
+            stamp = time.strftime("%Y%m%d_%H%M%S")
+            name, n = f"{stamp}_emg", 2
+            while os.path.exists(os.path.join(REC_ROOT, name)):
+                name, n = f"{stamp}_emg_{n}", n + 1
+            d = os.path.join(REC_ROOT, name)
+        path = os.path.join(d, "emg.csv")
+        try:
+            os.makedirs(d, exist_ok=True)
+            new = not os.path.exists(path)
+            self._rec = open(path, "a", encoding="utf-8", newline="")
+        except OSError as e:
+            print(f"[EMG] cannot save data: {e}", flush=True)
+            if not session_dir:
+                self.save(emg_record=False)               # the EMG View switch follows
+            return
+        self._rec_target, self._rec_dir = session_dir, d
+        if new:
+            self._rec.write("t,raw,effort,threshold,release,state,event,guard\n")
+        self._rec_off = time.time() - t                   # perf_counter -> wall clock
+        self.rec_name, self.rec_rows, self.rec_bytes, self._rec_flush_t = name, 0, 0, t
+        self._rec_meta = {"name": name, "port": self.port, "started": time.time(),
+                          "settings": {k: self._get(k) for k in DEFAULTS}}
+        print(f"[EMG] saving data -> {d}", flush=True)
+
+    def _rec_write(self, row, session_dir=None):
+        t = row[0]
+        if self._rec is None:
+            self._rec_open(t, session_dir)
+            if self._rec is None:
+                return
+        _, raw, env, thr, rel, state, ev, guard = row
+        line = f"{t + self._rec_off:.3f},{raw:g},{env:.1f},{thr:.0f},{rel:.0f},{state},{ev},{guard}\n"
+        self._rec.write(line)
+        self.rec_rows += 1
+        self.rec_bytes += len(line)
+        if t - self._rec_flush_t >= REC_FLUSH_S:          # at most ~1 s lost if the PC goes off
+            self._rec_flush_t = t
+            self._rec.flush()
+
+    def _rec_close(self):
+        f, self._rec = self._rec, None
+        if f is None:
+            return
+        try:
+            f.close()
+            self._rec_meta.update({"stopped": time.time(), "values": self.rec_rows, "bytes": self.rec_bytes})
+            meta = "emg_meta.json" if self._rec_target else "meta.json"
+            with open(os.path.join(self._rec_dir, meta), "w", encoding="utf-8") as m:
+                json.dump(self._rec_meta, m, indent=2)
+        except OSError as e:
+            print(f"[EMG] closing saved data failed: {e}", flush=True)
+        print(f"[EMG] saved {self.rec_rows} values -> {self._rec_dir}", flush=True)
+        self._rec_target = None
 
     # ------------------------------------------------------------------ auto-calibrate
     def start_calibration(self):
@@ -403,6 +497,7 @@ class EmgSensor:
         self._close()
 
     def _close(self):
+        self._rec_close()                                  # a reconnect starts a new folder
         s, self._ser = self._ser, None
         if s is not None:
             try:
@@ -412,8 +507,16 @@ class EmgSensor:
 
     def _open(self):
         want = str(self._get("emg_port") or "auto")
+        # a saved port that this PC does not have (e.g. COM3 saved, the Arduino is COM9 here) = search for the Arduino.
+        # Only Arduino-like ports then: with the Arduino unplugged it must not open some other port (e.g. COM1).
+        fallback = False
+        if want.lower() != "auto" and want.upper() not in (p.upper() for p in serial_ports()):
+            if getattr(self, "_missing_logged", None) != want:   # print once, not every retry
+                self._missing_logged = want
+                print(f"[EMG] {want} not found on this PC, searching for the Arduino", flush=True)
+            want, fallback = "auto", True
         if want.lower() == "auto":
-            cands = _auto_candidates()
+            cands = _auto_candidates(arduino_only=fallback)
             if not cands:
                 self.conn, self.port = "searching", ""
                 self._next_try = time.perf_counter() + RETRY_S

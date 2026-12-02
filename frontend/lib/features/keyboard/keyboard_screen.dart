@@ -16,6 +16,9 @@ import 'gaze_keyboard.dart';
 import 'sentence_suggestions.dart';
 import '../tracking/tracker_status_tile.dart';
 import '../../core/services/gaze_targets.dart';
+import '../../core/services/benchmark_log.dart';
+import '../../core/widgets/ui_kit.dart' show DwellActionButton;
+import '../benchmark/benchmark_session.dart';
 
 class KeyboardScreen extends StatefulWidget {
   const KeyboardScreen({super.key});
@@ -49,6 +52,22 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
     super.initState();
     _tts.init();
     HardwareKeyboard.instance.addHandler(_onHardwareKey);
+    BenchmarkLog.instance.textProvider = _textForLog;
+    BenchmarkSession.instance.clearText.addListener(_clear);
+  }
+
+  String _textForLog() => _output;
+
+  // Benchmark log: the word chips / sentence tiles shown, logged whenever they change
+  String _lastLoggedSuggestions = '';
+  void _logSuggestions() {
+    final log = BenchmarkLog.instance;
+    if (!log.active) return;
+    final words = _predictions.map((p) => {'word': p['word'], 'ai': p['source'] == 'ai'}).toList();
+    final key = jsonEncode([words, _sentencePredictions]);
+    if (key == _lastLoggedSuggestions) return;
+    _lastLoggedSuggestions = key;
+    log.event('suggestions', {'words': words, 'sentences': _sentencePredictions, 'text': _output});
   }
 
   bool _onHardwareKey(KeyEvent event) {
@@ -67,12 +86,15 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
     _sentenceDebounceTimer?.cancel();
     _client.close();
     HardwareKeyboard.instance.removeHandler(_onHardwareKey);
+    if (BenchmarkLog.instance.textProvider == _textForLog) BenchmarkLog.instance.textProvider = null;
+    BenchmarkSession.instance.clearText.removeListener(_clear);
     _tts.stop();
     super.dispose();
   }
 
   Future<void> _speak(String text) async {
     if (text.trim().isEmpty) return;
+    BenchmarkLog.instance.event('speak', {'text': text.trim()});
     
     _client.post(
       Uri.parse('http://127.0.0.1:8000/api/submit_sentence'),
@@ -162,6 +184,7 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
   }
 
   void _clear() {
+    if (!mounted) return;
     setState(() {
       _output = '';
       _predictions = [];
@@ -245,13 +268,16 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
     _showSentences();
     if (_current.trim().isEmpty) return;
     final seq = _sent.nextPhraseRequest();
+    final req = _reqStart('phrases', _current);
     _client
         .post(Uri.parse('http://127.0.0.1:8000/api/phrases'),
             headers: {'Content-Type': 'application/json'}, body: jsonEncode({'text': _current}))
         .then((r) {
-      if (r.statusCode != 200 || !mounted) return;
+      if (r.statusCode != 200 || !mounted) return _reqEnd(req, shown: false, status: r.statusCode);
       final list = ((jsonDecode(r.body)['suggestions'] as List?) ?? const []).map((e) => e.toString()).toList();
-      if (!_sent.acceptPhrases(seq, list)) return; // a newer letter was typed meanwhile
+      final accepted = _sent.acceptPhrases(seq, list);
+      _reqEnd(req, n: list.length, shown: accepted);
+      if (!accepted) return; // a newer letter was typed meanwhile
       _showSentences();
       // too few still fit: ask the model for more, mid-word only after a real pause (see _midWordPause)
       if (_sentencePredictions.length < SentenceSuggestions.minShown) {
@@ -283,6 +309,7 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
     if (lastWord.isEmpty) return;
 
     final seq = ++_prefixSeq;
+    final req = _reqStart('word_completion', currentText);
 
     try {
       final response = await _client.post(
@@ -291,6 +318,7 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
         body: jsonEncode({'text': lastWord, 'context': currentText}), // context: completions fit the sentence
       );
 
+      var shown = false;
       if (response.statusCode == 200 && mounted && seq == _prefixSeq) {
         final currentLastWord = _output.split(RegExp(r'\s+')).last;
         // Accept only while the user is still in the same word. After a space (empty last word) the next-word list
@@ -298,6 +326,8 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
         if (currentLastWord.isNotEmpty && currentLastWord.toLowerCase().startsWith(lastWord.toLowerCase())) {
           final data = jsonDecode(response.body);
           final suggestions = data['suggestions'] as List;
+          shown = true;
+          _reqEnd(req, n: suggestions.length, shown: true);
           setState(() {
             _predictions = suggestions.map((e) => {
               'word': e['word'].toString(),
@@ -306,9 +336,29 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
           });
         }
       }
+      if (!shown) _reqEnd(req, shown: false, status: response.statusCode);
     } catch (e) {
+      _reqEnd(req, shown: false, error: true);
       debugPrint('Failed to fetch prefix predictions: $e');
     }
+  }
+
+  // Benchmark log: every prediction request and its reply time (RQ2: fast enough for gaze typing?).
+  // shown = the reply was put on screen (false = outdated, a newer letter was typed meanwhile).
+  int _reqId = 0;
+  ({int id, String kind, Stopwatch sw})? _reqStart(String kind, String text) {
+    if (!BenchmarkLog.instance.active) return null;
+    final id = ++_reqId;
+    BenchmarkLog.instance.event('prediction_request', {'req': id, 'kind': kind, 'text': text});
+    return (id: id, kind: kind, sw: Stopwatch()..start());
+  }
+
+  void _reqEnd(({int id, String kind, Stopwatch sw})? r, {int? n, required bool shown, int? status, bool error = false}) {
+    if (r == null) return;
+    BenchmarkLog.instance.event('prediction_reply', {
+      'req': r.id, 'kind': r.kind, 'ms': r.sw.elapsedMicroseconds / 1000, 'shown': shown,
+      if (n != null) 'n': n, if (status != null && status != 200) 'status': status, if (error) 'error': true,
+    });
   }
 
   void _fetchNextWordPredictions() {
@@ -323,6 +373,7 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
     final seq = ++_nextWordSeq;
 
     // 1. Instant N-gram request (Sub-millisecond)
+    final fastReq = _reqStart('next_word_fast', currentText);
     _client.post(
       Uri.parse('http://127.0.0.1:8000/api/spacebar_fast'),
       headers: {'Content-Type': 'application/json'},
@@ -331,16 +382,23 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
       if (response.statusCode == 200 && mounted && seq == _nextWordSeq) {
         final data = jsonDecode(response.body);
         final suggestions = data['suggestions'] as List;
+        _reqEnd(fastReq, n: suggestions.length, shown: true);
         setState(() {
           _predictions = suggestions.map((e) => {
             'word': e['word'].toString(),
             'source': e['source'].toString(),
           }).toList();
         });
+      } else {
+        _reqEnd(fastReq, shown: false, status: response.statusCode);
       }
-    }).catchError((e) { debugPrint('Failed fast: $e'); });
+    }).catchError((e) {
+      _reqEnd(fastReq, shown: false, error: true);
+      debugPrint('Failed fast: $e');
+    });
 
     // 2. Heavy LLM background refinement (smoothly blends without wiping UI)
+    final llmReq = _reqStart('next_word_ai', currentText);
     _client.post(
       Uri.parse('http://127.0.0.1:8000/api/spacebar'),
       headers: {'Content-Type': 'application/json'},
@@ -351,6 +409,7 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
       if (response.statusCode == 200 && mounted && seq == _nextWordSeq && _output == currentText) {
         final data = jsonDecode(response.body);
         final suggestions = data['suggestions'] as List;
+        _reqEnd(llmReq, n: suggestions.length, shown: suggestions.isNotEmpty);
         if (suggestions.isNotEmpty) {
           setState(() {
             _predictions = suggestions.map((e) => {
@@ -359,12 +418,18 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
             }).toList();
           });
         }
+      } else {
+        _reqEnd(llmReq, shown: false, status: response.statusCode);
       }
-    }).catchError((e) { debugPrint('Failed slow: $e'); });
+    }).catchError((e) {
+      _reqEnd(llmReq, shown: false, error: true);
+      debugPrint('Failed slow: $e');
+    });
   }
 
   Future<void> _fetchSentencePredictions() async {
     final seq = _sent.nextModelRequest();
+    final req = _reqStart('sentence_ai', _current.trim());
     try {
       final response = await _client.post(
         Uri.parse('http://127.0.0.1:8000/api/complete_sentence'),
@@ -376,20 +441,28 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
         final data = jsonDecode(response.body);
         final suggestions = data['suggestions'] as List;
         // an older request's reply (slow model) is ignored; the newest is filtered by what is typed NOW
-        if (_sent.acceptModel(seq, suggestions.map((e) => e.toString()).toList(), typed: _current)) _showSentences();
+        final accepted = _sent.acceptModel(seq, suggestions.map((e) => e.toString()).toList(), typed: _current);
+        _reqEnd(req, n: suggestions.length, shown: accepted);
+        if (accepted) _showSentences();
+      } else {
+        _reqEnd(req, shown: false, status: response.statusCode);
       }
     } catch (e) {
+      _reqEnd(req, shown: false, error: true);
       debugPrint('Failed to fetch sentence predictions: $e');
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    _logSuggestions();
     Widget buildDwellFuncBtn({required String label, required IconData icon, required Color color, required VoidCallback onTap, double? height}) {
       return DwellWrapper(
         onTap: onTap,
         dwellColor: color,
         borderRadius: 10.0,
+        logId: label.toLowerCase(),
+        logLabel: label,
         builder: (hovering, dwellCtrl) {
           return AnimatedContainer(
             duration: const Duration(milliseconds: 120),
@@ -522,6 +595,7 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                     flex: 70,
                     child: Column(
                       children: [
+                        _BenchmarkBanner(textOf: () => _output),
                         // ── OutputPanel ───────────────────────────────────────
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -573,7 +647,7 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                         // ── QuickWordsPanel ───────────────────────────────────
                         Builder(
                           builder: (context) {
-                            Widget buildPredictionRow(List<Map<String, String>> words, {bool showAiIcon = false}) {
+                            Widget buildPredictionRow(List<Map<String, String>> words, {bool showAiIcon = false, int row1Len = 0}) {
                               return Row(
                                 children: [
                                   if (showAiIcon) ...[
@@ -601,6 +675,8 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                                       onTap: () => _acceptPrediction(wordText),
                                       isPrediction: true,
                                       isTopPick: isAi,
+                                      logId: 'word:${(showAiIcon ? 0 : row1Len) + e.key}',
+                                      logKind: isAi ? 'word_ai' : 'word_prediction',
                                     );
                                     // Level 2 points (GazeTargets): first and last box of the top row
                                     final gazeName = !showAiIcon
@@ -621,12 +697,14 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                               );
                             }
 
-                            Widget buildStaticRow(List<String> words, {bool gazeTagged = false}) {
+                            Widget buildStaticRow(List<String> words, {bool gazeTagged = false, int offset = 0}) {
                               return Row(
                                 children: words.asMap().entries.map((e) {
                                   final chip = DwellWordChip(
                                     label: e.value,
                                     onTap: () => _addWord(e.value),
+                                    logId: 'word:${offset + e.key}',
+                                    logKind: 'quick_word',
                                   );
                                   // Level 2 points when nothing is typed: first and last box of the top row
                                   final gazeName = !gazeTagged
@@ -659,7 +737,7 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                                     buildPredictionRow(row1, showAiIcon: true),
                                     const SizedBox(height: 5),
                                     row2.isNotEmpty
-                                        ? buildPredictionRow(row2, showAiIcon: false)
+                                        ? buildPredictionRow(row2, showAiIcon: false, row1Len: row1.length)
                                         : const SizedBox(height: 90),
                                   ],
                                 ),
@@ -671,7 +749,7 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                                   children: [
                                     buildStaticRow(AppConstants.quickWordsRow1, gazeTagged: true),
                                     const SizedBox(height: 5),
-                                    buildStaticRow(AppConstants.quickWordsRow2),
+                                    buildStaticRow(AppConstants.quickWordsRow2, offset: AppConstants.quickWordsRow1.length),
                                   ],
                                 ),
                               );
@@ -761,6 +839,8 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                                             text: _sentencePredictions[i],
                                             onTap: () => _addSentence(_sentencePredictions[i]),
                                             isAiPrediction: true,
+                                            logId: 'sentence:$i',
+                                            logKind: 'sentence_ai',
                                           ),
                                         );
                                       }
@@ -770,6 +850,8 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                                         child: DwellSentenceTile(
                                           text: AppConstants.presetSentences[presetIdx],
                                           onTap: () => _addSentence(AppConstants.presetSentences[presetIdx]),
+                                          logId: 'preset:$presetIdx',
+                                          logKind: 'preset',
                                         ),
                                       );
                                     },
@@ -849,6 +931,97 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+
+/// Benchmark session on the keyboard screen: the sentence to type + Done (copy typing), or the target counter
+/// (target selection). Hidden when no such stage runs.
+class _BenchmarkBanner extends StatelessWidget {
+  final String Function() textOf;
+  const _BenchmarkBanner({required this.textOf});
+
+  static const Color _orange = Color(0xFFFF8F00);
+
+  @override
+  Widget build(BuildContext context) {
+    final b = BenchmarkSession.instance;
+    return ListenableBuilder(
+      listenable: b,
+      builder: (context, _) {
+        if (!b.typingActive && !b.targetsActive) return const SizedBox.shrink();
+        final end = TextButton(
+          onPressed: () async {
+            await b.end(early: true);
+            if (context.mounted) context.push('/benchmark');
+          },
+          child: Text('End session', style: GoogleFonts.inter(fontSize: 12, color: Colors.black45)),
+        );
+        if (b.targetsActive) {
+          return Container(
+            margin: const EdgeInsets.only(bottom: 7),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            decoration: BoxDecoration(
+              color: _orange.withValues(alpha: 0.10),
+              border: Border.all(color: _orange, width: 1.5),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(children: [
+              const Icon(Icons.ads_click, color: _orange),
+              const SizedBox(width: 10),
+              Text('Select the key with the orange frame',
+                  style: GoogleFonts.inter(fontSize: 20, fontWeight: FontWeight.w700, color: AppColors.keyboardDark)),
+              const Spacer(),
+              Text('${b.targetIndex + 1} of ${b.targets.length}',
+                  style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.w600, color: Colors.black54)),
+              const SizedBox(width: 12),
+              end,
+            ]),
+          );
+        }
+        return Container(
+          margin: const EdgeInsets.only(bottom: 7),
+          padding: const EdgeInsets.fromLTRB(18, 10, 10, 10),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            border: Border.all(color: _orange, width: 1.5),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration:
+                        BoxDecoration(color: _orange.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(20)),
+                    child: Text(b.practice ? 'Practice' : 'Sentence ${b.phraseIndex} of ${b.phrases.length - 1}',
+                        style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: _orange)),
+                  ),
+                  const Spacer(),
+                  end,
+                ]),
+                const SizedBox(height: 4),
+                Text(b.currentPhrase,
+                    style: GoogleFonts.inter(fontSize: 26, fontWeight: FontWeight.w600, color: AppColors.keyboardDark)),
+              ]),
+            ),
+            const SizedBox(width: 12),
+            SizedBox(
+              width: 150,
+              child: DwellActionButton(
+                label: 'Done',
+                icon: Icons.check_circle_outline,
+                color: AppColors.saveBtn,
+                height: 76,
+                logId: 'done',
+                onTap: () => b.phraseDone(textOf()),
+              ),
+            ),
+          ]),
+        );
+      },
     );
   }
 }

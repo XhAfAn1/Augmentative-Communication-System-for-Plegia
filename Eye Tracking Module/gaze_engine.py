@@ -213,6 +213,7 @@ class BinocularGazeEngine:
     def __init__(self, controller):
         self.controller = controller
         self.calibrator = self._load_selected_calibration()
+        self.session_log = None          # session_logger.SessionLogger while a benchmark session runs (one row/frame)
 
         m_cfg = controller.get_mouse_settings() if hasattr(controller, "get_mouse_settings") else {}
         self.mouse_mode = m_cfg.get("mouse_mode", self.MODE_SMOOTHER)
@@ -654,6 +655,7 @@ class BinocularGazeEngine:
             with self._lock:
                 cal = self.calibrator
             raw_pos = filt_pos = target_pos = None
+            plain_xy = None                                   # calibration output before any correction (logging)
             cur_state = "No Signal" if cal.is_calibrated else "Not Calibrated"
             mode_str = "No Signal" if cal.is_calibrated else "Not Calibrated"
 
@@ -673,6 +675,8 @@ class BinocularGazeEngine:
                     raw_x, raw_y = None, None
                     raw_pos = None
 
+                if raw_x is not None:
+                    plain_xy = (raw_x, raw_y)
                 # 4b. LOCAL auto re-centre: temporary per-area correction of the calibration output (IMPL_MODE)
                 if raw_x is not None and self.IMPL_MODE == "local":
                     self._ghist.append((now, raw_x, raw_y))        # plain calibration gaze, for learning
@@ -798,6 +802,11 @@ class BinocularGazeEngine:
                 last_space = space_down
             else:
                 last_space = bool(user32.GetAsyncKeyState(self.VK_SPACE) & 0x8000)
+
+            slog = self.session_log
+            if slog is not None:
+                slog.gaze(smp_l.seq, smp_r.seq, plain_xy, (raw_x, raw_y) if cal.is_calibrated else None,
+                          target_pos, is_mouse_on, mode_str, lp, rp, lc, rc)
 
             with self._lock:
                 self.telemetry.update({
